@@ -1,0 +1,218 @@
+@import "tailwindcss";
+
+:root {
+  --sky-blue: #5c94fc;
+  --brick-orange: #c84c0c;
+  --brick-highlight: #fc9838;
+  --gold: #fcd800;
+  --gold-shadow: #c87400;
+  --grass-green: #00a800;
+  --grass-bright: #80d010;
+  --danger-red: #d82800;
+  --danger-bright: #ff3828;
+  --panel-cream: #fcf4d8;
+  --panel-dark: #181828;
+  --window-blue: #2038ec;
+  --ink-black: #000000;
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 0 !important;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #5c94fc;
+  font-family: "Press Start 2P", "Courier New", monospace;
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+  image-rendering: pixelated;
+}
+
+canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+}
+
+/* Crisp retro pixel panels & buttons (strictly flat colors, hard pixel bevels, zero gradients) */
+.pixel-box {
+  border: 3px solid #000000;
+  box-shadow: 4px 4px 0px #000000;
+}
+
+.pixel-box-sm {
+  border: 2px solid #000000;
+  box-shadow: 3px 3px 0px #000000;
+}
+
+.pixel-panel-dark {
+  background-color: #181828;
+  border: 3px solid #000000;
+  box-shadow:
+    inset 3px 3px 0px #3c4468,
+    inset -3px -3px 0px #0c0c14,
+    6px 6px 0px #000000;
+}
+
+.pixel-panel-cream {
+  background-color: #fcf4d8;
+  color: #181828;
+  border: 3px solid #000000;
+  box-shadow:
+    inset 3px 3px 0px #ffffff,
+    inset -3px -3px 0px #d8c494,
+    6px 6px 0px #000000;
+}
+
+.pixel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 3px solid #000000;
+  cursor: pointer;
+  user-select: none;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  transition: transform 0.05s steps(1);
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+}
+
+.pixel-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pixel-btn-red {
+  background-color: #d82800;
+  color: #ffffff;
+  box-shadow:
+    inset 3px 3px 0px #ff6848,
+    inset -3px -3px 0px #881400,
+    4px 4px 0px #000000;
+}
+.pixel-btn-red:hover:not(:disabled) {
+  background-color: #ec3810;
+}
+
+.pixel-btn-gold {
+  background-color: #fcd800;
+  color: #000000;
+  box-shadow:
+    inset 3px 3px 0px #fff890,
+    inset -3px -3px 0px #c87400,
+    4px 4px 0px #000000;
+}
+.pixel-btn-gold:hover:not(:disabled) {
+  background-color: #ffe838;
+}
+
+.pixel-btn-green {
+  background-color: #00a800;
+  color: #ffffff;
+  box-shadow:
+    inset 3px 3px 0px #80d010,
+    inset -3px -3px 0px #005800,
+    4px 4px 0px #000000;
+}
+.pixel-btn-green:hover:not(:disabled) {
+  background-color: #18b818;
+}
+
+.pixel-btn-blue {
+  background-color: #2038ec;
+  color: #ffffff;
+  box-shadow:
+    inset 3px 3px 0px #6888ff,
+    inset -3px -3px 0px #0c1888,
+    4px 4px 0px #000000;
+}
+.pixel-btn-blue:hover:not(:disabled) {
+  background-color: #344cff;
+}
+
+.pixel-btn-brick {
+  background-color: #c84c0c;
+  color: #ffffff;
+  box-shadow:
+    inset 3px 3px 0px #fc9838,
+    inset -3px -3px 0px #782800,
+    4px 4px 0px #000000;
+}
+.pixel-btn-brick:hover:not(:disabled) {
+  background-color: #dc5c1c;
+}
+
+.pixel-btn-hud {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background-color: #282c44;
+  color: #ffffff;
+  border: 2px solid #000000;
+  box-shadow:
+    inset 2px 2px 0px #4c5478,
+    inset -2px -2px 0px #101220;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pixel-btn-hud:hover:not(:disabled) {
+  background-color: #384064;
+}
+
+.pixel-btn-hud:active:not(:disabled) {
+  transform: translate(1px, 1px);
+}
+
+.pixel-text-shadow {
+  text-shadow: 3px 3px 0px #000000;
+}
+
+.pixel-text-shadow-sm {
+  text-shadow: 2px 2px 0px #000000;
+}
+
+@keyframes overlapFlash {
+  0%,
+  49% {
+    background-color: #d82800;
+    border-color: #fcd800;
+  }
+  50%,
+  100% {
+    background-color: #981000;
+    border-color: #ffffff;
+  }
+}
+
+.animate-overlap-flash {
+  animation: overlapFlash 0.5s steps(1) infinite;
+}
+
+@keyframes pixelPulse {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.72;
+  }
+}
+
+.animate-pixel-blink {
+  animation: pixelPulse 0.8s steps(1) infinite;
+}
