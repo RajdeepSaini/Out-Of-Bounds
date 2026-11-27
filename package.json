@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "generate:assets": "node scripts/generate-assets.mjs"
+    "generate:assets": "node scripts/generate-assets.mjs",
+    "simulate:experiment": "node scripts/simulate-experiment.mjs"
   },
   "dependencies": {
     "@flagsmith/flagsmith": "^12.6.0",

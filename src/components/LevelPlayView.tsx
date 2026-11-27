@@ -26,6 +26,7 @@ import {
   GameTickPayload,
   HudSnapshot,
   LevelPieceDef,
+  PhysicsVariant,
   PopupToHostMessage,
   WindowMode,
   WindowRect,
@@ -176,8 +177,10 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
   const pausedOverlapRef = useRef(false);
   const overlapIndicesRef = useRef<number[]>([]);
   const levelClearedRef = useRef(false);
+  const quitSentRef = useRef(false);
   const playerMovedYetRef = useRef(false);
   const clearTimeSecRef = useRef(0);
+  const lockedVariantRef = useRef<PhysicsVariant>(flagsmithState.physicsVariant);
 
   // Drag state for In-Page Simulated Windows (strictly refs)
   const dragStateRef = useRef<{
@@ -372,6 +375,9 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
         prevWindowPos.set(w.pieceIndex, { viewX: w.viewX, viewY: w.viewY });
       }
 
+      const lockedVariant = flagsmithRef.current.physicsVariant;
+      lockedVariantRef.current = lockedVariant;
+
       physRef.current = {
         pieces: activePieces,
         windows,
@@ -384,7 +390,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
         particles: [],
         laserTime: 0,
         lasersEnabled: flagsmithRef.current.hazardLasersEnabled,
-        variant: flagsmithRef.current.physicsVariant,
+        variant: lockedVariant,
         windowFlingForce: flagsmithRef.current.windowFlingForce,
         coyoteTimerMs: 0,
         jumpBufferMs: 0,
@@ -396,6 +402,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
       pausedOverlapRef.current = false;
       overlapIndicesRef.current = [];
       levelClearedRef.current = false;
+      quitSentRef.current = false;
       playerMovedYetRef.current = false;
       clearTimeSecRef.current = 0;
 
@@ -423,6 +430,9 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
     if (startWin && startPiece) {
       phys.player = createInitialPlayer(startPiece, startWin);
     }
+    const freshVariant = flagsmithRef.current.physicsVariant;
+    lockedVariantRef.current = freshVariant;
+    phys.variant = freshVariant;
     phys.collectedCoins.clear();
     phys.goalLockedFlashTimer = 0;
     phys.springBounceTimers = {};
@@ -435,6 +445,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
     elapsedMsRef.current = 0;
     deathsRef.current = 0;
     levelClearedRef.current = false;
+    quitSentRef.current = false;
     playerMovedYetRef.current = false;
     clearTimeSecRef.current = 0;
 
@@ -530,7 +541,21 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
     const onHostBeforeUnload = () => {
       closePopupBatch(popupHandlesRef.current, channelRef.current);
     };
+    const onPageHide = () => {
+      if (!levelClearedRef.current && !quitSentRef.current && playerMovedYetRef.current) {
+        quitSentRef.current = true;
+        flagsmithService.trackLevelQuit({
+          levelId: level.id,
+          deaths: deathsRef.current,
+          timeMs: elapsedMsRef.current,
+          coins: physRef.current?.collectedCoins.size ?? 0,
+          variantOverride: lockedVariantRef.current,
+          keepalive: true,
+        });
+      }
+    };
     window.addEventListener('beforeunload', onHostBeforeUnload);
+    window.addEventListener('pagehide', onPageHide);
 
     initSimulation(windowMode, true);
 
@@ -745,8 +770,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
 
       const phys = physRef.current;
       if (phys) {
-        // Keep live Flagsmith remote knobs synced cleanly into physics ref
-        phys.variant = flagsmithRef.current.physicsVariant;
+        // Update operational remote kill-switches live without mutating locked experiment cohort mid-run
         phys.windowFlingForce = flagsmithRef.current.windowFlingForce;
         phys.lasersEnabled = flagsmithRef.current.hazardLasersEnabled;
 
@@ -926,6 +950,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
                     cause,
                     deaths: deathsRef.current,
                     timeMs: elapsedMsRef.current,
+                    variantOverride: lockedVariantRef.current,
                   });
                   pushHudSnapshot(true);
                 },
@@ -934,6 +959,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
                 },
                 onGoal: () => {
                   levelClearedRef.current = true;
+                  quitSentRef.current = true;
                   clearTimeSecRef.current = elapsedMsRef.current / 1000;
                   audio.stopMusic();
                   audio.playClear();
@@ -944,6 +970,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
                     coins: phys.collectedCoins.size,
                     totalCoins,
                     windowMode: windowModeRef.current,
+                    variantOverride: lockedVariantRef.current,
                   });
                   onLevelClearedProgress(
                     level.id,
@@ -1117,6 +1144,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerUp);
       window.removeEventListener('beforeunload', onHostBeforeUnload);
+      window.removeEventListener('pagehide', onPageHide);
       audio.stopMusic();
 
       if (windowMode === 'popups') {
@@ -1191,12 +1219,14 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
 
   const handleExitToMenu = () => {
     audio.playClick();
-    if (!levelClearedRef.current) {
+    if (!levelClearedRef.current && !quitSentRef.current && playerMovedYetRef.current) {
+      quitSentRef.current = true;
       flagsmithService.trackLevelQuit({
         levelId: level.id,
         deaths: deathsRef.current,
         timeMs: elapsedMsRef.current,
         coins: physRef.current?.collectedCoins.size ?? 0,
+        variantOverride: lockedVariantRef.current,
       });
     }
     closePopupBatch(popupHandlesRef.current, channelRef.current);
@@ -1475,7 +1505,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
           coins={hud.coins}
           totalCoins={hud.totalCoins}
           deaths={hud.deaths}
-          physicsVariant={flagsmithState.physicsVariant}
+          physicsVariant={lockedVariantRef.current}
           hasNextLevel={Boolean(nextLevel)}
           onReplay={handleRestartLevel}
           onNextLevel={handleGoNextLevel}

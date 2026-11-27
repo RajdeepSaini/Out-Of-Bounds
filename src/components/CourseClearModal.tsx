@@ -64,6 +64,7 @@ export const CourseClearModal: React.FC<CourseClearModalProps> = ({
       rating,
       deaths,
       timeMs: Math.round(timeSec * 1000),
+      variantOverride: physicsVariant,
     });
     setSubmitting(false);
   };

@@ -68,18 +68,37 @@ describe('Physics, Overlap Pause & Anti-Cheese Goal Lock', () => {
     expect(detectWindowOverlaps(ctx.windows)).toEqual([]);
   });
 
-  it('distinguishes strict_purist vs secret_coyote jump forgiveness', () => {
+  it('distinguishes strict_purist vs secret_coyote coyote time when walking off a real ledge (identical airAccel)', () => {
     const strictCtx = makeContext('strict_purist');
     const coyoteCtx = makeContext('secret_coyote');
 
+    const startFloor = strictCtx.pieces[0].platforms[0];
+    const ledgeX = strictCtx.windows[0].viewX + startFloor.x + startFloor.w - strictCtx.player.w;
+
     for (const ctx of [strictCtx, coyoteCtx]) {
-      for (let i = 0; i < 30; i++) {
+      // Settle solidly on the right edge of 1-1 START floor
+      ctx.player.x = ledgeX;
+      ctx.player.y = strictCtx.windows[0].viewY + startFloor.y - ctx.player.h;
+      for (let i = 0; i < 6; i++) {
         stepPhysics(ctx, { left: false, right: false, jumpHeld: false, jumpJustPressed: false }, 1 / 120, noopCallbacks);
       }
       expect(ctx.player.onGround).toBe(true);
-      ctx.player.onGround = false;
-      ctx.coyoteTimerMs = ctx.variant === 'secret_coyote' ? 115 : 0;
+
+      // Walk right off the ledge via real physics until airborne (~42ms past edge, inside 115ms coyote window)
+      for (let i = 0; i < 16 && ctx.player.onGround; i++) {
+        stepPhysics(ctx, { left: false, right: true, jumpHeld: false, jumpJustPressed: false }, 1 / 120, noopCallbacks);
+      }
+      for (let i = 0; i < 4; i++) {
+        stepPhysics(ctx, { left: false, right: true, jumpHeld: false, jumpJustPressed: false }, 1 / 120, noopCallbacks);
+      }
+      expect(ctx.player.onGround).toBe(false);
     }
+
+    // Strict purist grants 0ms coyote time; secret_coyote grants real countdown > 0ms automatically
+    expect(strictCtx.coyoteTimerMs).toBe(0);
+    expect(coyoteCtx.coyoteTimerMs).toBeGreaterThan(70);
+    // Zero air-acceleration confounding between strict and coyote cohorts
+    expect(coyoteCtx.player.vx).toBeCloseTo(strictCtx.player.vx, 5);
 
     const onJumpStrict = vi.fn();
     stepPhysics(strictCtx, { left: false, right: false, jumpHeld: true, jumpJustPressed: true }, 1 / 120, {
@@ -94,6 +113,7 @@ describe('Physics, Overlap Pause & Anti-Cheese Goal Lock', () => {
       onJump: onJumpCoyote,
     });
     expect(onJumpCoyote).toHaveBeenCalledTimes(1);
+    expect(coyoteCtx.player.vy).toBeLessThan(-600);
   });
 
   it('locks Goal Flag until ALL level coins are collected (anti-cheese)', () => {

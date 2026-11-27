@@ -55,8 +55,11 @@ describe('Flagsmith Track 01 Service', () => {
     expect(st.hazardLasersEnabled).toBe(true);
   });
 
-  it('reveals cohort ONLY after 1-5 rating submission and drops limits when disabled', async () => {
-    const { flagsmithService } = await import('../src/game/flagsmith');
+  it('reveals cohort ONLY after 1-5 rating submission, matches 115ms copy, and stops emitting events when disabled', async () => {
+    const { flagsmithService, VARIANT_DETAILS } = await import('../src/game/flagsmith');
+    expect(VARIANT_DETAILS.secret_coyote.shortTag).toBe('ASSIST 115MS');
+    expect(VARIANT_DETAILS.secret_coyote.mechanics.join(' ')).toContain('115ms coyote');
+
     await flagsmithService.setDisabledForTest(false);
     await flagsmithService.resetPlayerIdentity();
 
@@ -74,12 +77,25 @@ describe('Flagsmith Track 01 Service', () => {
     expect(mockClient.flushEvents).toHaveBeenCalled();
     expect(flagsmithService.getState().cohortRevealed).toBe(true);
 
+    vi.clearAllMocks();
     await flagsmithService.setDisabledForTest(true);
     const disabled = flagsmithService.getState();
     expect(disabled.connectedToServer).toBe(false);
     expect(disabled.maxPlatformsAllowed).toBe(2);
     expect(disabled.windowFlingForce).toBe(0);
     expect(disabled.hazardLasersEnabled).toBe(false);
+
+    // Disabled / offline test mode must NEVER send polluted experiment events
+    flagsmithService.trackCourseClear({
+      levelId: '1-1',
+      timeMs: 3000,
+      deaths: 0,
+      coins: 5,
+      totalCoins: 5,
+      windowMode: 'simulated',
+    });
+    expect(mockClient.trackEvent).not.toHaveBeenCalled();
+
     await flagsmithService.setDisabledForTest(false);
   });
 });

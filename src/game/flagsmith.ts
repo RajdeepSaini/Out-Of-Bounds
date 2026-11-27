@@ -111,14 +111,14 @@ export const VARIANT_DETAILS: Record<
   },
   secret_coyote: {
     label: 'SECRET COYOTE',
-    shortTag: 'ASSIST 110MS',
+    shortTag: 'ASSIST 115MS',
     color: '#00A800',
     summary:
       'Subtle feel-good platformer forgiveness hidden invisibly inside your jump timing.',
     mechanics: [
-      '110ms coyote time after leaving a ledge',
-      '110ms jump buffer before touching ground',
-      'Standard horizontal air speed & window physics',
+      '115ms coyote time after leaving a ledge',
+      '115ms jump buffer before touching ground',
+      'Identical run speed, gravity & air acceleration',
     ],
   },
   portal_momentum: {
@@ -391,6 +391,14 @@ class FlagsmithService {
       lastError: isFromServer ? null : this.state.lastError,
     };
     this.emit();
+
+    if (isFromServer && !this.disabledForJudgeTest) {
+      try {
+        this.client.flushEvents().catch(() => {});
+      } catch {
+        // ignore flush errors
+      }
+    }
   }
 
   public async refreshFlags(): Promise<void> {
@@ -448,8 +456,12 @@ class FlagsmithService {
   }
 
   // ==========================================================================
-  // EVENT TRACKING + FLUSH
+  // EVENT TRACKING + FLUSH (strictly gated to live non-disabled sessions)
   // ==========================================================================
+
+  private canTrackExperimentEvents(): boolean {
+    return !this.disabledForJudgeTest && this.state.connectedToServer;
+  }
 
   public trackCourseClear(params: {
     levelId: string;
@@ -458,7 +470,10 @@ class FlagsmithService {
     coins: number;
     totalCoins: number;
     windowMode: string;
+    variantOverride?: PhysicsVariant;
   }) {
+    if (!this.canTrackExperimentEvents()) return;
+    const variant = params.variantOverride ?? this.state.physicsVariant;
     try {
       this.client.trackEvent('course_clear', {
         identifier: this.state.playerId,
@@ -470,7 +485,7 @@ class FlagsmithService {
           coins: params.coins,
           total_coins: params.totalCoins,
           window_mode: params.windowMode,
-          physics_variant: this.state.physicsVariant,
+          physics_variant: variant,
         },
       });
       this.client.flushEvents().catch(() => {});
@@ -484,7 +499,10 @@ class FlagsmithService {
     cause: 'fall' | 'laser';
     deaths: number;
     timeMs: number;
+    variantOverride?: PhysicsVariant;
   }) {
+    if (!this.canTrackExperimentEvents()) return;
+    const variant = params.variantOverride ?? this.state.physicsVariant;
     try {
       this.client.trackEvent('player_death', {
         identifier: this.state.playerId,
@@ -494,7 +512,7 @@ class FlagsmithService {
           cause: params.cause,
           deaths: params.deaths,
           time_ms: Math.round(params.timeMs),
-          physics_variant: this.state.physicsVariant,
+          physics_variant: variant,
         },
       });
       this.client.flushEvents().catch(() => {});
@@ -508,17 +526,58 @@ class FlagsmithService {
     deaths: number;
     timeMs: number;
     coins: number;
+    variantOverride?: PhysicsVariant;
+    keepalive?: boolean;
   }) {
+    if (!this.canTrackExperimentEvents()) return;
+    const variant = params.variantOverride ?? this.state.physicsVariant;
+    const roundedTime = Math.round(params.timeMs);
+
+    if (params.keepalive && typeof fetch !== 'undefined') {
+      try {
+        fetch('https://events.api.flagsmith.com/v1/events', {
+          method: 'POST',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'X-Environment-Key': this.state.environmentId,
+          },
+          body: JSON.stringify({
+            events: [
+              {
+                event: 'level_quit',
+                feature_name: null,
+                identifier: this.state.playerId,
+                value: String(roundedTime),
+                metadata: {
+                  level_id: params.levelId,
+                  deaths: params.deaths,
+                  time_ms: roundedTime,
+                  coins: params.coins,
+                  physics_variant: variant,
+                  sdk_version: '12.6.0',
+                },
+                timestamp: Date.now(),
+              },
+            ],
+          }),
+        }).catch(() => {});
+        return;
+      } catch {
+        // fall through to standard flush below
+      }
+    }
+
     try {
       this.client.trackEvent('level_quit', {
         identifier: this.state.playerId,
-        value: Math.round(params.timeMs),
+        value: roundedTime,
         metadata: {
           level_id: params.levelId,
           deaths: params.deaths,
-          time_ms: Math.round(params.timeMs),
+          time_ms: roundedTime,
           coins: params.coins,
-          physics_variant: this.state.physicsVariant,
+          physics_variant: variant,
         },
       });
       this.client.flushEvents().catch(() => {});
@@ -532,22 +591,26 @@ class FlagsmithService {
     rating: number; // 1..5
     deaths: number;
     timeMs: number;
+    variantOverride?: PhysicsVariant;
   }) {
-    try {
-      this.client.trackEvent('fairness_rating', {
-        identifier: this.state.playerId,
-        value: params.rating,
-        metadata: {
-          level_id: params.levelId,
-          rating: params.rating,
-          deaths: params.deaths,
-          time_ms: Math.round(params.timeMs),
-          physics_variant: this.state.physicsVariant,
-        },
-      });
-      await this.client.flushEvents();
-    } catch {
-      // ignore network error on mock env ID
+    if (this.canTrackExperimentEvents()) {
+      const variant = params.variantOverride ?? this.state.physicsVariant;
+      try {
+        this.client.trackEvent('fairness_rating', {
+          identifier: this.state.playerId,
+          value: params.rating,
+          metadata: {
+            level_id: params.levelId,
+            rating: params.rating,
+            deaths: params.deaths,
+            time_ms: Math.round(params.timeMs),
+            physics_variant: variant,
+          },
+        });
+        await this.client.flushEvents();
+      } catch {
+        // ignore network error on mock env ID
+      }
     }
     this.revealCohort();
   }

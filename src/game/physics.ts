@@ -271,7 +271,8 @@ export function stepPhysics(
   const maxCoyoteMs = isCoyoteVariant ? 115 : isPortalVariant ? 75 : 0;
   const maxJumpBufferMs = isCoyoteVariant ? 115 : isPortalVariant ? 75 : 0;
   const maxRunSpeed = isPortalVariant ? 310 : 276;
-  const airAccel = isPortalVariant ? 1960 : isCoyoteVariant ? 1560 : 1420;
+  // Isolate pure coyote+buffer timing between strict_purist and secret_coyote (identical airAccel)
+  const airAccel = isPortalVariant ? 1960 : 1420;
 
   // Update coyote & jump buffer timers
   if (player.onGround) {
