@@ -555,7 +555,6 @@ class FlagsmithService {
                   time_ms: roundedTime,
                   coins: params.coins,
                   physics_variant: variant,
-                  sdk_version: '12.6.0',
                 },
                 timestamp: Date.now(),
               },

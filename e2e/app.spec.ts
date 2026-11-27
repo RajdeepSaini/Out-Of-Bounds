@@ -155,6 +155,10 @@ test.describe('Out of Bounds — In-Page Windows, Anti-Cheese Puzzles & Flagsmit
     await page.getByRole('button', { name: 'PLAY' }).click();
     await page.getByRole('button', { name: /THE COIN LOCK/i }).click();
     await expect(page.getByTestId('sim-window-0')).toBeVisible();
+    await expect(async () => {
+      const b2 = await page.getByTestId('sim-window-2').boundingBox();
+      expect(b2?.x ?? 0).toBeGreaterThan(400);
+    }).toPass();
 
     const startBox = await page.getByTestId('sim-window-0').boundingBox();
     const coinWinBox = await page.getByTestId('sim-window-1').boundingBox();
@@ -303,6 +307,50 @@ test.describe('Out of Bounds — In-Page Windows, Anti-Cheese Puzzles & Flagsmit
       expect(after?.y).toBe(before.y);
     }
 
+    expect(errors).toEqual([]);
+  });
+
+  test('hides cohort re-roll in normal Settings and delivers level_quit to Flagsmith on pagehide', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+    await page.waitForFunction(() => {
+      const fs = (window as unknown as { __OOB_FLAGSMITH__?: DebugHook['flagsmith'] })
+        .__OOB_FLAGSMITH__;
+      return Boolean(fs?.initialized && fs?.connectedToServer);
+    });
+
+    // Cohort re-roll ("NEW ID") must stay hidden in normal play to protect experiment integrity
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('button', { name: 'NEW ID' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'X', exact: true }).click();
+
+    await page.getByRole('button', { name: 'PLAY' }).click();
+    await page.getByRole('button', { name: /THE COIN LOCK/i }).click();
+    await expect(page.getByTestId('sim-window-0')).toBeVisible();
+
+    // Move Pip so level_quit marks an active run, then close/leave page to fire pagehide
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(260);
+    await page.keyboard.up('KeyD');
+
+    const quitResponsePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('events.api.flagsmith.com/v1/events') &&
+        res.request().method() === 'POST' &&
+        (res.request().postData() ?? '').includes('level_quit'),
+      { timeout: 8000 },
+    );
+
+    // Fire real pagehide event cleanly so we can verify Flagsmith HTTP 202 response in-browser
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    const quitRes = await quitResponsePromise;
+    expect(quitRes.status()).toBe(202);
+    const bodyText = await quitRes.text();
+    expect(bodyText).toContain('"accepted":1');
     expect(errors).toEqual([]);
   });
 });

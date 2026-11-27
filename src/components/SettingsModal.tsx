@@ -86,6 +86,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setStatusNote('NEW PLAYER ID ASSIGNED (COHORT RE-HIDDEN)');
   };
 
+  const showDebugControls =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('debug') === '1';
+
   const revealedInfo = VARIANT_DETAILS[flagsmithState.physicsVariant];
 
   return (
@@ -204,14 +208,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   REFRESH FLAGS
                 </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleNewPlayer}
-                  className="pixel-btn-hud px-2.5 py-1.5 text-[8px]"
-                >
-                  NEW ID
-                </button>
+                {showDebugControls && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleNewPlayer}
+                    className="pixel-btn-hud px-2.5 py-1.5 text-[8px]"
+                  >
+                    NEW ID
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={busy}
