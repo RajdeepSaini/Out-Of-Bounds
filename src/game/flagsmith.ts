@@ -594,8 +594,9 @@ class FlagsmithService {
     deaths: number;
     timeMs: number;
     variantOverride?: PhysicsVariant;
+    allowServerTrack?: boolean;
   }) {
-    if (this.canTrackExperimentEvents()) {
+    if (this.canTrackExperimentEvents() && params.allowServerTrack !== false) {
       const variant = params.variantOverride ?? this.state.physicsVariant;
       try {
         this.client.trackEvent('fairness_rating', {

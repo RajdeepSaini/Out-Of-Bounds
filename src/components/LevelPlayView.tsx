@@ -181,6 +181,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
   const playerMovedYetRef = useRef(false);
   const clearTimeSecRef = useRef(0);
   const lockedVariantRef = useRef<PhysicsVariant>(flagsmithState.physicsVariant);
+  const lockedFromServerRef = useRef<boolean>(flagsmithState.connectedToServer);
 
   // Drag state for In-Page Simulated Windows (strictly refs)
   const dragStateRef = useRef<{
@@ -377,6 +378,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
 
       const lockedVariant = flagsmithRef.current.physicsVariant;
       lockedVariantRef.current = lockedVariant;
+      lockedFromServerRef.current = flagsmithRef.current.connectedToServer;
 
       physRef.current = {
         pieces: activePieces,
@@ -432,6 +434,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
     }
     const freshVariant = flagsmithRef.current.physicsVariant;
     lockedVariantRef.current = freshVariant;
+    lockedFromServerRef.current = flagsmithRef.current.connectedToServer;
     phys.variant = freshVariant;
     phys.collectedCoins.clear();
     phys.goalLockedFlashTimer = 0;
@@ -542,7 +545,12 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
       closePopupBatch(popupHandlesRef.current, channelRef.current);
     };
     const onPageHide = () => {
-      if (!levelClearedRef.current && !quitSentRef.current && playerMovedYetRef.current) {
+      if (
+        !levelClearedRef.current &&
+        !quitSentRef.current &&
+        playerMovedYetRef.current &&
+        lockedFromServerRef.current
+      ) {
         quitSentRef.current = true;
         flagsmithService.trackLevelQuit({
           levelId: level.id,
@@ -770,6 +778,17 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
 
       const phys = physRef.current;
       if (phys) {
+        // Sync server assignment cleanly BEFORE player moves if Flagsmith init resolved just after mount;
+        // once player moves or server was already locked, keep cohort frozen for the entire attempt.
+        if (
+          !lockedFromServerRef.current &&
+          flagsmithRef.current.connectedToServer &&
+          !playerMovedYetRef.current
+        ) {
+          lockedVariantRef.current = flagsmithRef.current.physicsVariant;
+          lockedFromServerRef.current = true;
+          phys.variant = lockedVariantRef.current;
+        }
         // Update operational remote kill-switches live without mutating locked experiment cohort mid-run
         phys.windowFlingForce = flagsmithRef.current.windowFlingForce;
         phys.lasersEnabled = flagsmithRef.current.hazardLasersEnabled;
@@ -945,13 +964,15 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
                 onDeath: (cause) => {
                   deathsRef.current += 1;
                   audio.playDeath();
-                  flagsmithService.trackPlayerDeath({
-                    levelId: level.id,
-                    cause,
-                    deaths: deathsRef.current,
-                    timeMs: elapsedMsRef.current,
-                    variantOverride: lockedVariantRef.current,
-                  });
+                  if (lockedFromServerRef.current) {
+                    flagsmithService.trackPlayerDeath({
+                      levelId: level.id,
+                      cause,
+                      deaths: deathsRef.current,
+                      timeMs: elapsedMsRef.current,
+                      variantOverride: lockedVariantRef.current,
+                    });
+                  }
                   pushHudSnapshot(true);
                 },
                 onRespawn: () => {
@@ -963,15 +984,17 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
                   clearTimeSecRef.current = elapsedMsRef.current / 1000;
                   audio.stopMusic();
                   audio.playClear();
-                  flagsmithService.trackCourseClear({
-                    levelId: level.id,
-                    timeMs: elapsedMsRef.current,
-                    deaths: deathsRef.current,
-                    coins: phys.collectedCoins.size,
-                    totalCoins,
-                    windowMode: windowModeRef.current,
-                    variantOverride: lockedVariantRef.current,
-                  });
+                  if (lockedFromServerRef.current) {
+                    flagsmithService.trackCourseClear({
+                      levelId: level.id,
+                      timeMs: elapsedMsRef.current,
+                      deaths: deathsRef.current,
+                      coins: phys.collectedCoins.size,
+                      totalCoins,
+                      windowMode: windowModeRef.current,
+                      variantOverride: lockedVariantRef.current,
+                    });
+                  }
                   onLevelClearedProgress(
                     level.id,
                     clearTimeSecRef.current,
@@ -1219,7 +1242,12 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
 
   const handleExitToMenu = () => {
     audio.playClick();
-    if (!levelClearedRef.current && !quitSentRef.current && playerMovedYetRef.current) {
+    if (
+      !levelClearedRef.current &&
+      !quitSentRef.current &&
+      playerMovedYetRef.current &&
+      lockedFromServerRef.current
+    ) {
       quitSentRef.current = true;
       flagsmithService.trackLevelQuit({
         levelId: level.id,
@@ -1506,6 +1534,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
           totalCoins={hud.totalCoins}
           deaths={hud.deaths}
           physicsVariant={lockedVariantRef.current}
+          lockedFromServer={lockedFromServerRef.current}
           hasNextLevel={Boolean(nextLevel)}
           onReplay={handleRestartLevel}
           onNextLevel={handleGoNextLevel}

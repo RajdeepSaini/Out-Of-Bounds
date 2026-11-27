@@ -21,6 +21,7 @@ interface CourseClearModalProps {
   totalCoins: number;
   deaths: number;
   physicsVariant: PhysicsVariant;
+  lockedFromServer?: boolean;
   hasNextLevel: boolean;
   onReplay: () => void;
   onNextLevel: () => void;
@@ -43,6 +44,7 @@ export const CourseClearModal: React.FC<CourseClearModalProps> = ({
   totalCoins,
   deaths,
   physicsVariant,
+  lockedFromServer = true,
   hasNextLevel,
   onReplay,
   onNextLevel,
@@ -65,6 +67,7 @@ export const CourseClearModal: React.FC<CourseClearModalProps> = ({
       deaths,
       timeMs: Math.round(timeSec * 1000),
       variantOverride: physicsVariant,
+      allowServerTrack: lockedFromServer,
     });
     setSubmitting(false);
   };
