@@ -302,9 +302,12 @@ class FlagsmithService {
           },
         });
 
-        // Identify the player so multivariate A/B cohort & events attach to playerId
+        // Identify the player so cohort & events attach cleanly; tag automated webdriver runs
+        const isAutomated =
+          typeof navigator !== 'undefined' && Boolean(navigator.webdriver);
         await this.client.identify(this.state.playerId, {
           game: 'out_of_bounds',
+          ...(isAutomated ? { automated_test: true } : {}),
         });
 
         const src = this.client.loadingState?.source;

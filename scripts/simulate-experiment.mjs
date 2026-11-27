@@ -10,8 +10,11 @@ const rootDir = path.resolve(__dirname, '..');
 const ENV_ID = process.env.VITE_FLAGSMITH_ENV_ID || 'DQBHRkhsB7vqL4yxGwmzyN';
 const args = process.argv.slice(2);
 const countArg = args.find((a) => a.startsWith('--count='));
+const sigmaArg = args.find((a) => a.startsWith('--sigma='));
 const SAMPLE_COUNT = Math.max(1, Number(countArg?.split('=')[1] ?? 120));
-const DRY_RUN = args.includes('--dry-run');
+const REACTION_SD_MS = Math.max(5, Number(sigmaArg?.split('=')[1] ?? 60));
+const SWEEP_MODE = args.includes('--sweep');
+const DRY_RUN = args.includes('--dry-run') || SWEEP_MODE;
 const BATCH_SIZE = 10;
 const SEED_TAG = args.find((a) => a.startsWith('--tag='))?.split('=')[1] || 'phys_sim_v1';
 
@@ -90,7 +93,7 @@ function build11CourseWindows(pieces) {
  * Every bot gets identical human-like timing jitter (Gaussian SD = 60ms) around ledges
  * and landing targets — ZERO hardcoded variant clear/death outcomes.
  */
-function runHeadlessPhysicsSession(engine, variant, rng) {
+function runHeadlessPhysicsSession(engine, variant, rng, reactionSdMs = REACTION_SD_MS) {
   const { getLevelById, createInitialPlayer, detectWindowOverlaps, stepPhysics } = engine;
   const level = getLevelById('1-1');
   const pieces = level.pieces;
@@ -108,9 +111,8 @@ function runHeadlessPhysicsSession(engine, variant, rng) {
   let totalElapsedSec = 0;
   let collectedMax = 0;
 
-  // Player skill affects mean jump accuracy slightly; every bot has ~60ms reaction SD
-  const playerReactionBiasMs = sampleNormal(rng) * 18;
-  const REACTION_SD_MS = 60;
+  // Player skill affects mean jump accuracy slightly; every bot has reactionSdMs timing SD
+  const playerReactionBiasMs = sampleNormal(rng) * Math.min(18, reactionSdMs * 0.3);
   const SPEED_PX_PER_SEC = 276;
 
   // Attempt loop: bots retry up to MAX_ATTEMPTS_BEFORE_QUIT before quitting in frustration
@@ -135,14 +137,14 @@ function runHeadlessPhysicsSession(engine, variant, rng) {
       recentWindowVel: { vx: 0, vy: 0, ttl: 0 },
     };
 
-    const jitterMs = () => playerReactionBiasMs + sampleNormal(rng) * REACTION_SD_MS;
+    const jitterMs = () => playerReactionBiasMs + sampleNormal(rng) * reactionSdMs;
 
-    // Schedule spatial jump targets comfortably before ledges (~55ms nominal safety margin) + Gaussian jitter (SD = 60ms)
+    // Schedule spatial jump targets comfortably before ledges (~55ms nominal safety margin) + Gaussian jitter (SD = reactionSdMs)
     const jStepTriggerX = w0.viewX + 108 + (jitterMs() / 1000) * 140;
     const jGap1TriggerX = w0.viewX + 236 + (jitterMs() / 1000) * SPEED_PX_PER_SEC; // w0 step ends at 252
     const jCoin3TriggerX = w1.viewX + 76 + (jitterMs() / 1000) * 120;
-    const jGap2TriggerX = w1.viewX + 200 + (jitterMs() / 1000) * SPEED_PX_PER_SEC; // w1 brick ends at 216
-    const jGoalTriggerX = w2.viewX + 38 + (jitterMs() / 1000) * 140;
+    const jGap2TriggerX = w1.viewX + 198 + (jitterMs() / 1000) * SPEED_PX_PER_SEC; // w1 brick ends at 216
+    const jGoalTriggerX = w2.viewX + 60 + (jitterMs() / 1000) * 120;  // after j4 lands (~46), before Coin 5 (84)
 
     const fired = new Set();
     let holdTicksRemaining = 0;
@@ -365,8 +367,35 @@ async function main() {
       getLevelById: levelsMod.getLevelById,
     };
 
+    if (SWEEP_MODE) {
+      const sigmas = [20, 40, 60, 80];
+      const perVariantN = 200;
+      console.log(`Sigma Sweep on real stepPhysics @ 120Hz (N=${perVariantN} bots per cohort per sigma):\n`);
+      console.log('sigma_ms | strict_purist_clear | strict_deaths | secret_coyote_clear | coyote_deaths | lift_pp');
+      for (const sigma of sigmas) {
+        const stats = { strict_purist: { clears: 0, deaths: 0 }, secret_coyote: { clears: 0, deaths: 0 } };
+        for (const variant of ['strict_purist', 'secret_coyote']) {
+          for (let i = 1; i <= perVariantN; i++) {
+            const rng = createRng(`sweep_${sigma}_${variant}_${i}`);
+            const out = runHeadlessPhysicsSession(engine, variant, rng, sigma);
+            if (out.cleared) stats[variant].clears += 1;
+            stats[variant].deaths += out.deaths;
+          }
+        }
+        const sRate = (stats.strict_purist.clears / perVariantN) * 100;
+        const cRate = (stats.secret_coyote.clears / perVariantN) * 100;
+        const sDeaths = (stats.strict_purist.deaths / perVariantN).toFixed(2);
+        const cDeaths = (stats.secret_coyote.deaths / perVariantN).toFixed(2);
+        const lift = (cRate - sRate).toFixed(1);
+        console.log(
+          `${String(sigma).padStart(6)}ms | ${sRate.toFixed(1).padStart(18)}% | ${sDeaths.padStart(13)} | ${cRate.toFixed(1).padStart(18)}% | ${cDeaths.padStart(13)} | +${lift}pp`
+        );
+      }
+      return;
+    }
+
     console.log(
-      `${DRY_RUN ? '[DRY RUN] ' : ''}Running ${SAMPLE_COUNT} real-physics headless bots on 1-1 via stepPhysics (sigma=60ms)...`
+      `${DRY_RUN ? '[DRY RUN] ' : ''}Running ${SAMPLE_COUNT} real-physics headless bots on 1-1 via stepPhysics (sigma=${REACTION_SD_MS}ms)...`
     );
     const results = [];
 

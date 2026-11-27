@@ -4,34 +4,35 @@
 
 - **Live Playable App:** https://rajdeepsaini.github.io/Out-Of-Bounds/ *(auto-deployed on `main` via GitHub Actions)*
 - **Flagsmith Project:** `parkour_physics_variant` (`DQBHRkhsB7vqL4yxGwmzyN`)
-- **Hypothesis:** Granting invisible **`115ms` coyote time + `115ms` jump buffer** (`secret_coyote`) over `0ms` strict rules (`strict_purist`)—with identical run speed (`276 px/s`) and air acceleration (`1420`)—increases level completion without alerting players or changing difficulty perception.
-- **Primary Metric (`Course Clear Rate`):** **`course_clear` (`Occurrence`)** per Flagsmith `$flag_exposure`, counting quitters (`level_quit` on Exit and `pagehide`) and deaths (`player_death`) equally so results have zero survivorship bias.
+- **Hypothesis:** Granting invisible **`115ms` coyote time + `115ms` jump buffer** (`secret_coyote`) over `0ms` strict rules (`strict_purist`)—with identical run speed (`276 px/s`) and air acceleration (`1420`)—increases Level `1-1` completion rate and reduces fall deaths when player jump timing varies around window edges.
+- **Primary Metric (`Course Clear Rate`):** **`course_clear` (`Occurrence`)** per Flagsmith `$flag_exposure`, counting quitters (`level_quit` on Exit and `pagehide`) and deaths (`player_death`) equally so results avoid rating-only survivorship bias.
 
-## Real-Physics Headless Results (`n = 120` Flagsmith Identities)
+## Timing-Jitter Sensitivity Sweep (`stepPhysics` @ 120Hz)
 
-Run by [simulate-experiment.mjs](scripts/simulate-experiment.mjs) executing the actual `120Hz` game engine (`stepPhysics` in [src/game/physics.ts](src/game/physics.ts)) across Level `1-1` (`3` attempts max before quit, Gaussian reaction jitter `SD = 60ms`, `simulated: true` trait set on identities):
+Headless bots run the real [src/game/physics.ts](src/game/physics.ts) loop on Level `1-1` (`N = 200` bots per arm per sigma, max `3` attempts) via `npm run simulate:sweep`:
 
-| Cohort (`parkour_physics_variant`) | `n` (Live Enrolled) | Course Clear Rate | Avg Deaths | Avg Clear Time | Fairness Rating (Winners) |
+| Human Timing Error (`SD`) | `strict_purist` Clear Rate (`0ms`) | `strict_purist` Avg Deaths | `secret_coyote` Clear Rate (`115ms`) | `secret_coyote` Avg Deaths | Lift |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `strict_purist` (`0ms` control) | 36 | 30.6% | 2.25 | 5.8s | 4.45 / 5 |
-| `secret_coyote` (`115ms` grace) | 42 | **100.0%** | **0.02** | **2.6s** | **4.98 / 5** |
-| `portal_momentum` *(legacy 3rd split — set to `0%` in Flagsmith)* | 42 | 4.8% | 2.90 | 3.4s | 4.00 / 5 |
+| **20ms** *(high precision)* | 100.0% | 0.09 | 100.0% | 0.00 | +0.0pp |
+| **40ms** | 90.5% | 0.67 | 100.0% | 0.00 | +9.5pp |
+| **60ms** | 72.0% | 1.32 | 100.0% | 0.07 | +28.0pp |
+| **80ms** *(casual jitter)* | 47.0% | 1.99 | 100.0% | 0.21 | +53.0pp |
 
-> *These numbers emerge directly from `stepPhysics` edge-timing outcomes (zero hardcoded per-variant probabilities) to validate the end-to-end Flagsmith pipeline alongside human playtesting.*
+> *Honest scope: bots validate the Flagsmith pipeline and demonstrate the mechanism—coyote time has minimal impact when timing stays tight (`~20ms` SD) and becomes decisive past `~40ms` SD. Human player evaluation is gathered separately via a live Flagsmith Segment filter (`simulated != true` and `automated_test != true`).*
 
 ---
 
-## Experiment Integrity & Flagsmith Usage
+## Experiment Integrity & Flagsmith Setup
 
-- **Pure 2-Arm Variable (`strict_purist` vs. `secret_coyote`):** Identical speed, gravity, jump cut, and air acceleration; only coyote time + jump buffer (`0ms` vs `115ms`) differ.
-- **Cohort Protection:** Cohort locks per level run (`lockedVariantRef`), `NEW ID` is hidden in normal Settings (enabled only via `?debug=1`), and offline / `DISABLE FS` runs never emit experiment events.
-- **Tab-Close Quit Delivery:** Leaving mid-run fires `level_quit` on `pagehide` (`keepalive: true` -> HTTP `202` verified against `events.api.flagsmith.com/v1/events`).
-- **Operational Controls** *(separate from the experiment)*: `hazard_lasers_enabled`, `max_platforms_allowed`, `window_fling_force`, `show_demo_button`, plus **Judge's Test (`DISABLE FS`)** in Settings (falls back to strict `2`-platform offline mode).
+- **Single-Variable A/B Arms:** `strict_purist` vs. `secret_coyote` share identical speed, gravity, jump cut, and air acceleration; `portal_momentum` is retired (`0%` allocation in Flagsmith).
+- **Clean Traffic Separation:** Headless bots identify with `simulated: true`, Playwright E2E intercepts `v1/events` under a fixed `e2e_playwright_runner` ID with `automated_test: true`, and offline / `DISABLE FS` sessions suppress experiment events.
+- **Cohort Lock & Quit Reliability:** Cohort locks per run in [LevelPlayView.tsx](src/components/LevelPlayView.tsx), `NEW ID` stays hidden in production Settings (requires `?debug=1`), and tab closes emit `level_quit` via `pagehide` (`keepalive: true`).
+- **Operational Controls** *(separate from the experiment)*: `hazard_lasers_enabled`, `max_platforms_allowed`, `window_fling_force`, `show_demo_button`, plus **Judge's Test (`DISABLE FS`)** in Settings (`2`-platform offline fallback).
 
 ## Gameplay & Local Commands
 
-- **Puzzle Rules:** Drag floating windows to bridge gaps (overlapping pauses physics), **collect every coin to unlock the Flagpole** (`GET COINS!` anti-cheese), and route around `PINNED` rooms across `1-1` to `1-5`.
-- **Controls:** `A / D` or `Arrows` move • `W / Up / Space` jump • `R` restart • Drag window titlebars.
+- **Rules:** Drag floating windows to bridge sky gaps (overlapping pauses physics), **collect all coins to unlock the Flagpole** (`GET COINS!`), and route around `PINNED` landmarks across `1-1` to `1-5`.
+- **Controls:** `A / D` or `Arrows` move • `W / Up / Space` jump • `R` restart • Drag titlebars.
 
 ```bash
 npm install
@@ -39,6 +40,7 @@ npm run dev                  # http://127.0.0.1:5173
 npm run typecheck            # TypeScript strict check
 npm test                     # Vitest (real ledge walk-off coyote test + goal lock + flagsmith guard)
 npm run build                # Production bundle (dist/)
-npm run test:e2e             # Playwright Chromium (0 popups, goal lock, cohort reveal, pagehide 202)
-npm run simulate:experiment  # Real stepPhysics headless bots -> Flagsmith (-- --count=120)
+npm run test:e2e             # Playwright Chromium (0 popups, goal lock, cohort reveal, pagehide payload)
+npm run simulate:sweep       # Reproducible stepPhysics sigma sweep (20/40/60/80ms)
+npm run simulate:experiment  # Live Flagsmith ingestion run (marks simulated: true)
 ```

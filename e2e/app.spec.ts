@@ -32,6 +32,22 @@ interface DebugHook {
 }
 
 test.describe('Out of Bounds — In-Page Windows, Anti-Cheese Puzzles & Flagsmith E2E', () => {
+  test.beforeEach(async ({ page }) => {
+    // Keep E2E test runs from polluting live Flagsmith experiment conversion metrics
+    await page.route('https://events.api.flagsmith.com/v1/events', async (route) => {
+      await route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({ accepted: 1, rejected: [] }),
+      });
+    });
+    await page.addInitScript(() => {
+      if (!window.localStorage.getItem('oob_player_id')) {
+        window.localStorage.setItem('oob_player_id', 'e2e_playwright_runner');
+      }
+    });
+  });
+
   test('starts in clean Mario Title -> World 1 Select -> in-page draggable windows with Flagsmith live', async ({
     page,
     context,
@@ -337,20 +353,26 @@ test.describe('Out of Bounds — In-Page Windows, Anti-Cheese Puzzles & Flagsmit
     await page.waitForTimeout(260);
     await page.keyboard.up('KeyD');
 
-    const quitResponsePromise = page.waitForResponse(
-      (res) =>
-        res.url().includes('events.api.flagsmith.com/v1/events') &&
-        res.request().method() === 'POST' &&
-        (res.request().postData() ?? '').includes('level_quit'),
+    const quitRequestPromise = page.waitForRequest(
+      (req) =>
+        req.url().includes('events.api.flagsmith.com/v1/events') &&
+        req.method() === 'POST' &&
+        (req.postData() ?? '').includes('level_quit'),
       { timeout: 8000 },
     );
 
-    // Fire real pagehide event cleanly so we can verify Flagsmith HTTP 202 response in-browser
+    // Fire real pagehide event and verify exact keepalive wire payload + env header
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-    const quitRes = await quitResponsePromise;
-    expect(quitRes.status()).toBe(202);
-    const bodyText = await quitRes.text();
-    expect(bodyText).toContain('"accepted":1');
+    const quitReq = await quitRequestPromise;
+    expect(quitReq.headers()['x-environment-key']).toBe('DQBHRkhsB7vqL4yxGwmzyN');
+    const payload = JSON.parse(quitReq.postData() ?? '{}') as {
+      events?: Array<{ event?: string; identifier?: string; metadata?: Record<string, unknown> }>;
+    };
+    expect(payload.events?.[0]?.event).toBe('level_quit');
+    expect(payload.events?.[0]?.identifier).toBe('e2e_playwright_runner');
+    expect(payload.events?.[0]?.metadata?.level_id).toBe('1-1');
+    const quitRes = await quitReq.response();
+    expect(quitRes?.status()).toBe(202);
     expect(errors).toEqual([]);
   });
 });
