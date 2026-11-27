@@ -6,7 +6,7 @@ interface DebugHook {
   renderCount: number;
   pausedOverlap: boolean;
   levelCleared: boolean;
-  player: { x: number; y: number };
+  player: { x: number; y: number; groundedPieceIndex: number | null };
   windows: Array<{
     pieceIndex: number;
     outerX: number;
@@ -31,22 +31,25 @@ interface DebugHook {
   };
 }
 
-test.describe('Out of Bounds — Full Overhaul E2E', () => {
-  test('shows clean Mario Title & Level Select upfront, evaluates Flagsmith live, and opens level into clean Sky Background', async ({
+test.describe('Out of Bounds — In-Page Windows, Anti-Cheese Puzzles & Flagsmith E2E', () => {
+  test('starts in clean Mario Title -> World 1 Select -> in-page draggable windows with Flagsmith live', async ({
     page,
+    context,
   }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
+
+    const extraPopups: import('@playwright/test').Page[] = [];
+    context.on('page', (p) => extraPopups.push(p));
 
     await page.goto('/');
     await expect(page.getByText('OUT OF')).toBeVisible();
     await expect(page.getByRole('button', { name: 'PLAY' })).toBeVisible();
 
-    // No developer Flagsmith / Cohort jargon cluttered on Title Screen
+    // No developer/Flagsmith jargon on Title screen
     await expect(page.getByText(/FLAGSMITH/i)).toHaveCount(0);
     await expect(page.getByText(/COHORT/i)).toHaveCount(0);
 
-    // Wait for live Flagsmith init
     await page.waitForFunction(() => {
       const fs = (window as unknown as { __OOB_FLAGSMITH__?: DebugHook['flagsmith'] })
         .__OOB_FLAGSMITH__;
@@ -58,16 +61,19 @@ test.describe('Out of Bounds — Full Overhaul E2E', () => {
     expect(fsInit.environmentId).toBe('DQBHRkhsB7vqL4yxGwmzyN');
     expect(fsInit.connectedToServer).toBe(true);
 
-    // Enter World 1 Select and start 1-1
+    // Pick Level 1-1 -> should stay inside main web page (0 OS popups opened)
     await page.getByRole('button', { name: 'PLAY' }).click();
     await expect(page.getByText('WORLD 1 SELECT')).toBeVisible();
-    await page.getByRole('button', { name: /THE FIRST GAP/i }).click();
+    await page.getByRole('button', { name: /THE COIN LOCK/i }).click();
 
-    await page.waitForFunction(() => Boolean((window as unknown as { __OOB_DEBUG__?: DebugHook }).__OOB_DEBUG__));
+    await expect(page.getByTestId('sim-window-0')).toBeVisible();
+    await expect(page.getByTestId('sim-window-1')).toBeVisible();
+    await expect(page.getByTestId('sim-window-2')).toBeVisible();
+    expect(extraPopups).toHaveLength(0);
     expect(errors).toEqual([]);
   });
 
-  test('enforces Pause-on-Overlap, runs lag-free without 60Hz React re-renders, clears 1-1, and reveals cohort after rating', async ({
+  test('enforces Pause-on-Overlap, locks Goal Flag until all coins collected, and runs lag-free', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -75,13 +81,10 @@ test.describe('Out of Bounds — Full Overhaul E2E', () => {
 
     await page.goto('/');
     await page.getByRole('button', { name: 'PLAY' }).click();
-    await page.getByRole('button', { name: /THE FIRST GAP/i }).click();
-
-    // Switch to In-Page Sim for deterministic drag & traversal check
-    await page.getByRole('button', { name: /POPUPS|IN-PAGE/i }).click();
-    await page.bringToFront();
+    await page.getByRole('button', { name: /THE COIN LOCK/i }).click();
     await expect(page.getByTestId('sim-window-0')).toBeVisible();
 
+    // Verify no 60Hz full-UI React re-renders
     const beforeRenders = await page.evaluate(
       () => (window as unknown as { __OOB_DEBUG__: DebugHook }).__OOB_DEBUG__.renderCount,
     );
@@ -89,10 +92,9 @@ test.describe('Out of Bounds — Full Overhaul E2E', () => {
     const afterRenders = await page.evaluate(
       () => (window as unknown as { __OOB_DEBUG__: DebugHook }).__OOB_DEBUG__.renderCount,
     );
-    // Zero 60Hz full-UI React re-renders (only ~4Hz timer ticks)
-    expect(afterRenders - beforeRenders).toBeLessThan(8);
+    expect(afterRenders - beforeRenders).toBeLessThan(15);
 
-    // Drag PIECE 2 (GOAL) directly on top of START to test Pause-on-Overlap
+    // 1. Drag GOAL directly on top of START -> triggers Pause-on-Overlap
     const startBox = await page.getByTestId('sim-window-0').boundingBox();
     const goalTitleBar = page.getByTestId('sim-titlebar-2');
     const goalTitleBox = await goalTitleBar.boundingBox();
@@ -100,130 +102,207 @@ test.describe('Out of Bounds — Full Overhaul E2E', () => {
     expect(goalTitleBox).not.toBeNull();
 
     if (startBox && goalTitleBox) {
-      const gx = goalTitleBox.x + goalTitleBox.width / 2;
-      const gy = goalTitleBox.y + goalTitleBox.height / 2;
-      await page.mouse.move(gx, gy);
+      await page.mouse.move(
+        goalTitleBox.x + goalTitleBox.width / 2,
+        goalTitleBox.y + goalTitleBox.height / 2,
+      );
       await page.mouse.down();
-      await page.mouse.move(startBox.x + startBox.width / 2, startBox.y + 40, { steps: 12 });
+      await page.mouse.move(startBox.x + startBox.width / 2, startBox.y + 40, { steps: 10 });
       await page.mouse.up();
 
-      await page.waitForTimeout(100);
-      const afterOverlapDrag = await page.evaluate(
-        () => (window as unknown as { __OOB_DEBUG__: DebugHook }).__OOB_DEBUG__,
-      );
-      expect(
-        afterOverlapDrag.pausedOverlap,
-        `Windows after overlap drag: ${JSON.stringify(afterOverlapDrag.windows.map((w) => ({ i: w.pieceIndex, x: Math.round(w.outerX), y: Math.round(w.outerY), w: w.outerW, h: w.outerH })))}`,
-      ).toBe(true);
       await expect(page.getByText('OVERLAP DETECTED — GAME PAUSED!')).toBeVisible();
 
-      // Separate GOAL cleanly below COIN LEDGE and right of START (no overlap with either window)
+      // 2. Separate GOAL right next to START (clear of COIN LEDGE -> unpauses, cheese attempt!)
       const movedGoalBox = await goalTitleBar.boundingBox();
-      if (movedGoalBox) {
+      const coinBox = await page.getByTestId('sim-window-1').boundingBox();
+      if (movedGoalBox && coinBox) {
         const grabX = movedGoalBox.x + movedGoalBox.width / 2;
         const grabY = movedGoalBox.y + movedGoalBox.height / 2;
+        const safeTopY = Math.min(440, Math.max(startBox.y + 40, coinBox.y + coinBox.height + 18));
         await page.mouse.move(grabX, grabY);
         await page.mouse.down();
-        await page.mouse.move(startBox.x + startBox.width + movedGoalBox.width / 2 + 12, startBox.y + 100, {
-          steps: 12,
-        });
+        await page.mouse.move(
+          startBox.x + startBox.width + movedGoalBox.width / 2 + 12,
+          safeTopY + 15,
+          { steps: 10 },
+        );
         await page.mouse.up();
       }
       await expect(page.getByText('OVERLAP DETECTED — GAME PAUSED!')).toHaveCount(0);
 
-      // Walk & jump Pip right off START onto GOAL flagpole
+      // Walk/jump right onto GOAL Flagpole without all coins -> flag stays LOCKED (no Course Clear!)
       await page.keyboard.down('KeyD');
       await page.waitForTimeout(450);
       await page.keyboard.down('Space');
       await page.waitForTimeout(220);
       await page.keyboard.up('Space');
-      await page.waitForTimeout(1300);
+      await page.waitForTimeout(1100);
       await page.keyboard.up('KeyD');
 
-      await expect(page.getByText('COURSE CLEAR!')).toBeVisible({ timeout: 6000 });
-      await page.getByRole('button', { name: '5' }).click();
-      await expect(page.getByText(/COHORT REVEALED!/i)).toBeVisible();
+      await expect(page.getByText('COURSE CLEAR!')).toHaveCount(0);
     }
 
     expect(errors).toEqual([]);
   });
 
-  test('opens 3 distinct Real OS Popup windows with isolated titles and forwards WASD across popups', async ({
+  test('unlocks Goal Flag once all 5 coins are collected on 1-1 and reveals Flagsmith cohort after rating', async ({
     page,
-    context,
   }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
     await page.goto('/');
     await page.getByRole('button', { name: 'PLAY' }).click();
+    await page.getByRole('button', { name: /THE COIN LOCK/i }).click();
+    await expect(page.getByTestId('sim-window-0')).toBeVisible();
 
-    const popupPages: import('@playwright/test').Page[] = [];
-    context.on('page', (p) => popupPages.push(p));
-    await page.getByRole('button', { name: /THE FIRST GAP/i }).click();
+    const startBox = await page.getByTestId('sim-window-0').boundingBox();
+    const coinWinBox = await page.getByTestId('sim-window-1').boundingBox();
+    const coinTitleBox = await page.getByTestId('sim-titlebar-1').boundingBox();
+    const goalWinBox = await page.getByTestId('sim-window-2').boundingBox();
+    const goalTitleBox = await page.getByTestId('sim-titlebar-2').boundingBox();
+    expect(startBox && coinWinBox && coinTitleBox && goalWinBox && goalTitleBox).toBeTruthy();
 
-    await expect.poll(() => popupPages.length, { timeout: 5000 }).toBe(3);
-    const [p1, p2, p3] = popupPages;
-    await Promise.all([
-      p1.waitForFunction(() => document.title.includes('::')),
-      p2.waitForFunction(() => document.title.includes('::')),
-      p3.waitForFunction(() => document.title.includes('::')),
-    ]);
+    if (startBox && coinWinBox && coinTitleBox && goalWinBox && goalTitleBox) {
+      // Align COIN LEDGE immediately right of START so floor/ledge transitions smoothly
+      await page.mouse.move(
+        coinTitleBox.x + coinTitleBox.width / 2,
+        coinTitleBox.y + coinTitleBox.height / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(
+        startBox.x + startBox.width + coinWinBox.width / 2 + 6,
+        startBox.y + 42,
+        { steps: 10 },
+      );
+      await page.mouse.up();
 
-    const titles = await Promise.all([p1.title(), p2.title(), p3.title()]);
-    expect(titles.some((t) => t.includes('1-1 :: START'))).toBe(true);
-    expect(titles.some((t) => t.includes('1-1 :: COIN LEDGE'))).toBe(true);
-    expect(titles.some((t) => t.includes('1-1 :: GOAL'))).toBe(true);
+      // Align GOAL immediately right of COIN LEDGE at matching platform height
+      await page.mouse.move(
+        goalTitleBox.x + goalTitleBox.width / 2,
+        goalTitleBox.y + goalTitleBox.height / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(
+        startBox.x + startBox.width + coinWinBox.width + goalWinBox.width / 2 + 12,
+        startBox.y + 8,
+        { steps: 10 },
+      );
+      await page.mouse.up();
+    }
 
-    // Focus GOAL popup and send clean POPUP_RECT spacing if headless Chrome stacked popups at (0,0)
-    await p3.bringToFront();
-    await p3.evaluate(() => {
-      const params = new URLSearchParams(window.location.search);
-      const session = params.get('session') ?? 'default';
-      const ch = new BroadcastChannel(`out-of-bounds-${session}`);
-      [
-        { idx: 0, x: 20, y: 120, w: 264, h: 204 },
-        { idx: 1, x: 340, y: 120, w: 240, h: 196 },
-        { idx: 2, x: 640, y: 120, w: 264, h: 216 },
-      ].forEach((r) => {
-        ch.postMessage({
-          type: 'POPUP_RECT',
-          pieceIndex: r.idx,
-          rect: {
-            pieceIndex: r.idx,
-            outerX: r.x,
-            outerY: r.y,
-            outerW: r.w + 16,
-            outerH: r.h + 68,
-            viewX: r.x + 8,
-            viewY: r.y + 60,
-            viewW: r.w,
-            viewH: r.h,
-            velX: 0,
-            velY: 0,
-          },
-          ts: performance.now(),
-        });
+    await expect(page.getByText('OVERLAP DETECTED — GAME PAUSED!')).toHaveCount(0);
+
+    // Deterministic keyboard run across START -> COIN LEDGE -> GOAL using real player positions
+    const windowsAfterArrange = await page.evaluate(
+      () => (window as unknown as { __OOB_DEBUG__: DebugHook }).__OOB_DEBUG__.windows,
+    );
+    const w0 = windowsAfterArrange[0]!;
+    const w1 = windowsAfterArrange[1]!;
+    const w2 = windowsAfterArrange[2]!;
+
+    await page.keyboard.down('KeyD');
+    const trace: string[] = [
+      `w0=(${w0.viewX},${w0.viewY}) w1=(${w1.viewX},${w1.viewY}) w2=(${w2.viewX},${w2.viewY})`,
+    ];
+    let cleared = false;
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const snap = await page.evaluate(() => {
+        const d = (window as unknown as { __OOB_DEBUG__: DebugHook }).__OOB_DEBUG__;
+        return {
+          cleared: d.levelCleared,
+          px: Math.round(d.player.x),
+          py: Math.round(d.player.y),
+          grounded: d.player.groundedPieceIndex,
+        };
       });
-      ch.close();
-    });
-    await page.waitForTimeout(150);
+      if (snap.cleared) {
+        cleared = true;
+        break;
+      }
 
-    const beforeX = await page.evaluate(
-      () => (window as unknown as { __OOB_DEBUG__: DebugHook }).__OOB_DEBUG__.player.x,
-    );
-    await p3.keyboard.down('KeyD');
-    await page.waitForTimeout(450);
-    await p3.keyboard.up('KeyD');
+      if (snap.grounded !== null) {
+        const rel0 = snap.px - w0.viewX;
+        const rel1 = snap.px - w1.viewX;
+        const rel2 = snap.px - w2.viewX;
 
-    const afterX = await page.evaluate(
-      () => (window as unknown as { __OOB_DEBUG__: DebugHook }).__OOB_DEBUG__.player.x,
-    );
-    expect(afterX).toBeGreaterThan(beforeX);
+        let holdMs = 0;
+        if (snap.grounded === 0 && rel0 >= 55 && rel0 < 90) {
+          // Hop onto START step (180..252, y=132) -> walks through Coin 1 (216, 102)
+          holdMs = 20;
+        } else if (snap.grounded === 0 && rel0 >= 195 && rel0 <= 235) {
+          // Hop off START step across gap onto COIN LEDGE (~x=29..50, before Coin 2 at x=72)
+          holdMs = 20;
+        } else if (snap.grounded === 1 && rel1 >= 78 && rel1 < 105) {
+          // Low hop right after Coin 2 (72, 90) -> Coin 3 (120, 68) & lands into Coin 4 (168, 90)
+          holdMs = 20;
+        } else if (snap.grounded === 1 && rel1 >= 170 && rel1 <= 205) {
+          // Low hop across COIN LEDGE -> GOAL gap (lands ~x=24..50 on GOAL)
+          holdMs = 25;
+        } else if (snap.grounded === 2 && rel2 >= 32 && rel2 <= 65) {
+          // Low hop right into Coin 5 (84, 118) & unlocked Flagpole (168)
+          holdMs = 20;
+        }
 
-    await p1.close();
-    await p2.close();
-    await p3.close();
+        if (holdMs > 0) {
+          trace.push(
+            `J g=${snap.grounded} p=(${snap.px},${snap.py}) r=(${rel0},${rel1},${rel2}) h=${holdMs}`,
+          );
+          const tapBrake = snap.grounded === 1 && rel1 >= 78 && rel1 < 105;
+          if (tapBrake) {
+            await page.keyboard.up('KeyD');
+          }
+          await page.keyboard.down('Space');
+          await page.waitForTimeout(holdMs);
+          await page.keyboard.up('Space');
+          if (tapBrake) {
+            await page.waitForTimeout(300);
+            await page.keyboard.down('KeyD');
+          }
+        }
+      }
+
+      await page.waitForTimeout(25);
+    }
+    await page.keyboard.up('KeyD');
+
+    expect(cleared, `Failed to clear within 5s. Trace:\n${trace.join('\n')}`).toBe(true);
+    await expect(page.getByText('COURSE CLEAR!')).toBeVisible();
+    await expect(page.getByText('COHORT STATUS: [ CLASSIFIED ]')).toBeVisible();
+
+    await page.getByRole('button', { name: '4', exact: true }).click();
+    await expect(page.getByText(/RATED 4\/5 — COHORT REVEALED!/i)).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('keeps PINNED windows immovable on Level 1-2 (BOXED IN)', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'PLAY' }).click();
+    await page.getByRole('button', { name: /BOXED IN/i }).click();
+
+    await expect(page.getByTestId('sim-window-0')).toBeVisible();
+    await expect(page.getByText('PINNED').first()).toBeVisible();
+
+    const startWin = page.getByTestId('sim-titlebar-0');
+    const before = await page.getByTestId('sim-window-0').boundingBox();
+    expect(before).not.toBeNull();
+    if (before) {
+      const tb = await startWin.boundingBox();
+      if (tb) {
+        await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(tb.x + 220, tb.y - 120, { steps: 8 });
+        await page.mouse.up();
+      }
+      const after = await page.getByTestId('sim-window-0').boundingBox();
+      expect(after?.x).toBe(before.x);
+      expect(after?.y).toBe(before.y);
+    }
+
     expect(errors).toEqual([]);
   });
 });

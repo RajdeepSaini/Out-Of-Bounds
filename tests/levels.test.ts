@@ -8,8 +8,8 @@ import {
 import { detectWindowOverlaps } from '../src/game/physics';
 import type { WindowRect } from '../src/game/types';
 
-describe('Levels & Non-Overlapping Window Layout', () => {
-  it('defines 5 progressive courses with valid START and GOAL roles', () => {
+describe('Levels, Pinned Anchors & Non-Overlapping Window Layout', () => {
+  it('defines 5 progressive courses with valid START, GOAL, and pinned anchor consistency', () => {
     expect(LEVELS).toHaveLength(5);
     for (const level of LEVELS) {
       expect(level.pieces[0].role).toBe('start');
@@ -17,7 +17,19 @@ describe('Levels & Non-Overlapping Window Layout', () => {
       const last = level.pieces[level.pieces.length - 1];
       expect(last.role).toBe('goal');
       expect(last.goal).toBeDefined();
+
+      // Pinned pieces must preserve identical coordinates between initial and demo states
+      for (const p of level.pieces) {
+        if (p.pinned) {
+          expect(p.initialRelPos).toEqual(p.demoRelPos);
+        }
+      }
     }
+
+    // Levels 1-2 through 1-5 feature pinned anchors to prevent Start-next-to-Goal cheese
+    expect(getLevelById('1-2').pieces.some((p) => p.pinned)).toBe(true);
+    expect(getLevelById('1-4').pieces.some((p) => p.pinned)).toBe(true);
+    expect(getLevelById('1-5').pieces.filter((p) => p.pinned).length).toBeGreaterThanOrEqual(2);
   });
 
   it('caps active platforms cleanly based on Flagsmith max_platforms_allowed', () => {
@@ -40,18 +52,18 @@ describe('Levels & Non-Overlapping Window Layout', () => {
           60,
           1280,
           640,
-          16,
-          68,
+          6,
+          29,
           useDemo,
         );
         const windows: WindowRect[] = level.pieces.map((p, i) => ({
           pieceIndex: p.index,
           outerX: positions[i].x,
           outerY: positions[i].y,
-          outerW: p.width + 16,
-          outerH: p.height + 68,
-          viewX: positions[i].x + 8,
-          viewY: positions[i].y + 60,
+          outerW: p.width + 6,
+          outerH: p.height + 29,
+          viewX: positions[i].x + 3,
+          viewY: positions[i].y + 26,
           viewW: p.width,
           viewH: p.height,
           velX: 0,

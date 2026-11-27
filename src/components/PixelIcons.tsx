@@ -315,3 +315,23 @@ export const GripIcon: React.FC<IconProps> = ({ size = 12, className }) => (
     <rect x="1" y="8" width="10" height="2" fill="currentColor" />
   </svg>
 );
+
+export const LockIcon: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    shapeRendering="crispEdges"
+    className={className}
+    aria-hidden="true"
+  >
+    <rect x="5" y="2" width="6" height="2" fill="currentColor" />
+    <rect x="4" y="4" width="2" height="3" fill="currentColor" />
+    <rect x="10" y="4" width="2" height="3" fill="currentColor" />
+    <rect x="3" y="7" width="10" height="7" fill="#FCD800" />
+    <rect x="2" y="7" width="1" height="7" fill="#000000" />
+    <rect x="13" y="7" width="1" height="7" fill="#000000" />
+    <rect x="3" y="14" width="10" height="1" fill="#000000" />
+    <rect x="7" y="9" width="2" height="3" fill="#000000" />
+  </svg>
+);

@@ -31,6 +31,7 @@ function makeContext(variant: PhysicsVariant = 'strict_purist'): PhysicsContext 
     prevWindowPos: new Map(windows.map((w) => [w.pieceIndex, { viewX: w.viewX, viewY: w.viewY }])),
     player: createInitialPlayer(level.pieces[0], windows[0]),
     collectedCoins: new Set(),
+    goalLockedFlashTimer: 0,
     springBounceTimers: {},
     particles: [],
     laserTime: 0,
@@ -50,9 +51,10 @@ const noopCallbacks = {
   onDeath: vi.fn(),
   onRespawn: vi.fn(),
   onGoal: vi.fn(),
+  onGoalLocked: vi.fn(),
 };
 
-describe('Physics & Overlap Pause Rule', () => {
+describe('Physics, Overlap Pause & Anti-Cheese Goal Lock', () => {
   it('detects outer bounding-box overlap between any two windows and resumes when separated', () => {
     const ctx = makeContext();
     expect(detectWindowOverlaps(ctx.windows)).toEqual([]);
@@ -66,19 +68,17 @@ describe('Physics & Overlap Pause Rule', () => {
     expect(detectWindowOverlaps(ctx.windows)).toEqual([]);
   });
 
-  it('distinguishes strict_purist vs secret_coyote jump forgiveness and reaches goal when bridged', () => {
+  it('distinguishes strict_purist vs secret_coyote jump forgiveness', () => {
     const strictCtx = makeContext('strict_purist');
     const coyoteCtx = makeContext('secret_coyote');
 
     for (const ctx of [strictCtx, coyoteCtx]) {
-      // Settle on floor
       for (let i = 0; i < 30; i++) {
         stepPhysics(ctx, { left: false, right: false, jumpHeld: false, jumpJustPressed: false }, 1 / 120, noopCallbacks);
       }
       expect(ctx.player.onGround).toBe(true);
-      // Force airborne just off floor edge
       ctx.player.onGround = false;
-      ctx.coyoteTimerMs = ctx.variant === 'secret_coyote' ? 110 : 0;
+      ctx.coyoteTimerMs = ctx.variant === 'secret_coyote' ? 115 : 0;
     }
 
     const onJumpStrict = vi.fn();
@@ -96,19 +96,54 @@ describe('Physics & Overlap Pause Rule', () => {
     expect(onJumpCoyote).toHaveBeenCalledTimes(1);
   });
 
-  it('triggers onGoal when touching flagpole in GOAL piece', () => {
+  it('locks Goal Flag until ALL level coins are collected (anti-cheese)', () => {
     const ctx = makeContext('secret_coyote');
     const onGoal = vi.fn();
+    const onGoalLocked = vi.fn();
     const goalPiece = ctx.pieces[2];
     const goalWin = ctx.windows[2];
+
     ctx.player.x = goalWin.viewX + (goalPiece.goal?.x ?? 168) - 8;
     ctx.player.y = goalWin.viewY + (goalPiece.goal?.y ?? 144) - 40;
 
+    // Touching flag before collecting coins is rejected cleanly
     stepPhysics(ctx, { left: false, right: false, jumpHeld: false, jumpJustPressed: false }, 1 / 120, {
       ...noopCallbacks,
       onGoal,
+      onGoalLocked,
+    });
+    expect(onGoal).not.toHaveBeenCalled();
+    expect(onGoalLocked).toHaveBeenCalledTimes(1);
+    expect(ctx.player.won).toBe(false);
+    expect(ctx.goalLockedFlashTimer).toBeGreaterThan(0);
+
+    // Collect every coin in the level, then touch Goal Flag
+    for (const p of ctx.pieces) {
+      for (const c of p.coins) ctx.collectedCoins.add(c.id);
+    }
+    stepPhysics(ctx, { left: false, right: false, jumpHeld: false, jumpJustPressed: false }, 1 / 120, {
+      ...noopCallbacks,
+      onGoal,
+      onGoalLocked,
     });
     expect(onGoal).toHaveBeenCalledTimes(1);
     expect(ctx.player.won).toBe(true);
+  });
+
+  it('steps smoothly up onto a window platform lip (<= 8px) when jumping across gaps', () => {
+    const ctx = makeContext('secret_coyote');
+    const targetWin = ctx.windows[1];
+    const targetPlat = ctx.pieces[1].platforms[0];
+    const platScreenX = targetWin.viewX + targetPlat.x;
+    const platScreenY = targetWin.viewY + targetPlat.y;
+
+    ctx.player.x = platScreenX - ctx.player.w - 1;
+    ctx.player.y = platScreenY - ctx.player.h + 5; // 5px below top lip
+    ctx.player.vx = 240;
+    ctx.player.vy = 20;
+
+    stepPhysics(ctx, { left: false, right: true, jumpHeld: false, jumpJustPressed: false }, 1 / 60, noopCallbacks);
+    expect(ctx.player.vx).toBeGreaterThan(200);
+    expect(ctx.player.y).toBe(platScreenY - ctx.player.h);
   });
 });

@@ -5,7 +5,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { LevelProgress, TitleScreen } from './components/TitleScreen';
 import { audio } from './game/audio';
 import { flagsmithService } from './game/flagsmith';
-import { OpenedPopupBatch, openPopupsForLevel } from './game/popupManager';
+import { OpenedPopupBatch } from './game/popupManager';
 import { FlagsmithRuntimeState, WindowMode } from './game/types';
 
 const PROGRESS_STORAGE_KEY = 'oob_world1_progress_v1';
@@ -56,7 +56,7 @@ const MainGameApp: React.FC = () => {
   const [screen, setScreen] = useState<'title' | 'levels' | 'playing'>('title');
   const [activeLevelId, setActiveLevelId] = useState<string>('1-1');
   const [isDemoRun, setIsDemoRun] = useState<boolean>(false);
-  const [windowMode, setWindowMode] = useState<WindowMode>('popups');
+  const [windowMode, setWindowMode] = useState<WindowMode>('simulated');
   const [initialPopupBatch, setInitialPopupBatch] =
     useState<OpenedPopupBatch | null>(null);
 
@@ -100,29 +100,16 @@ const MainGameApp: React.FC = () => {
     setSfxEnabled(next);
   }, []);
 
-  // Synchronous user-gesture level launch so window.open() gets popup permission!
   const handleSelectLevel = useCallback(
     (levelId: string, demo = false) => {
       audio.unlock();
       setActiveLevelId(levelId);
       setIsDemoRun(demo);
-
-      if (demo) {
-        setWindowMode('simulated');
-        setInitialPopupBatch(null);
-      } else if (windowMode === 'popups') {
-        const batch = openPopupsForLevel(
-          levelId,
-          flagsmithService.getState().maxPlatformsAllowed
-        );
-        setInitialPopupBatch(batch);
-      } else {
-        setInitialPopupBatch(null);
-      }
-
+      setWindowMode('simulated');
+      setInitialPopupBatch(null);
       setScreen('playing');
     },
-    [windowMode]
+    []
   );
 
   const handleSelectNextLevel = useCallback(
@@ -137,18 +124,10 @@ const MainGameApp: React.FC = () => {
 
   const handleChangeWindowMode = useCallback(
     (mode: WindowMode) => {
-      if (mode === 'popups' && screen === 'playing' && windowMode !== 'popups') {
-        const batch = openPopupsForLevel(
-          activeLevelId,
-          flagsmithService.getState().maxPlatformsAllowed
-        );
-        setInitialPopupBatch(batch);
-      } else if (mode === 'simulated') {
-        setInitialPopupBatch(null);
-      }
+      setInitialPopupBatch(null);
       setWindowMode(mode);
     },
-    [activeLevelId, screen, windowMode]
+    []
   );
 
   const handleBackToMenu = useCallback(() => {

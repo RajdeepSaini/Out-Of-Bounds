@@ -214,7 +214,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             {/* Concise Play Hint Box */}
             <div className="bg-[#181828] border-[3px] border-black shadow-[4px_4px_0_#000000] px-5 py-3 text-center max-w-lg">
               <p className="text-[9px] sm:text-[10px] text-[#FCF4D8] leading-5">
-                DRAG POPUP WINDOWS TO BUILD YOUR PATH.
+                ARRANGE FLOATING WINDOWS &amp; COLLECT ALL COINS TO UNLOCK THE FLAG.
                 <br />
                 <span className="text-[#FCD800]">
                   NEVER LET TWO WINDOWS OVERLAP!

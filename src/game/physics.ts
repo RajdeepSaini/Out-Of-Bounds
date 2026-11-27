@@ -34,6 +34,8 @@ export interface PhysicsContext {
   prevWindowPos: Map<number, { viewX: number; viewY: number }>;
   player: PlayerState;
   collectedCoins: Set<number>;
+  goalLockedFlashTimer: number;
+  abyssY?: number;
   springBounceTimers: Record<string, number>;
   particles: Particle[];
   laserTime: number;
@@ -52,6 +54,7 @@ export interface PhysicsCallbacks {
   onDeath: (cause: 'fall' | 'laser') => void;
   onRespawn: () => void;
   onGoal: () => void;
+  onGoalLocked?: () => void;
 }
 
 /**
@@ -158,9 +161,12 @@ export function stepPhysics(
 ) {
   const { player, windows, pieces } = ctx;
 
-  // Update spring animation timers
+  // Update spring & locked-goal timers
   for (const key of Object.keys(ctx.springBounceTimers)) {
     ctx.springBounceTimers[key] = Math.max(0, ctx.springBounceTimers[key] - dt);
+  }
+  if (ctx.goalLockedFlashTimer > 0) {
+    ctx.goalLockedFlashTimer = Math.max(0, ctx.goalLockedFlashTimer - dt);
   }
 
   stepParticles(ctx.particles, dt);
@@ -262,10 +268,10 @@ export function stepPhysics(
   const isCoyoteVariant = ctx.variant === 'secret_coyote';
   const isPortalVariant = ctx.variant === 'portal_momentum';
 
-  const maxCoyoteMs = isCoyoteVariant ? 110 : 0;
-  const maxJumpBufferMs = isCoyoteVariant ? 110 : 0;
-  const maxRunSpeed = isPortalVariant ? 310 : 272;
-  const airAccel = isPortalVariant ? 1960 : isCoyoteVariant ? 1480 : 1380;
+  const maxCoyoteMs = isCoyoteVariant ? 115 : isPortalVariant ? 75 : 0;
+  const maxJumpBufferMs = isCoyoteVariant ? 115 : isPortalVariant ? 75 : 0;
+  const maxRunSpeed = isPortalVariant ? 310 : 276;
+  const airAccel = isPortalVariant ? 1960 : isCoyoteVariant ? 1560 : 1420;
 
   // Update coyote & jump buffer timers
   if (player.onGround) {
@@ -305,8 +311,9 @@ export function stepPhysics(
   }
 
   // 4. Jump execution (strict, coyote+buffer, or portal momentum fling)
-  const canJump = player.onGround || (isCoyoteVariant && ctx.coyoteTimerMs > 0);
-  const wantsJump = input.jumpJustPressed || (isCoyoteVariant && ctx.jumpBufferMs > 0);
+  const allowsAssist = isCoyoteVariant || isPortalVariant;
+  const canJump = player.onGround || (allowsAssist && ctx.coyoteTimerMs > 0);
+  const wantsJump = input.jumpJustPressed || (allowsAssist && ctx.jumpBufferMs > 0);
 
   if (canJump && wantsJump) {
     player.vy = JUMP_VELOCITY;
@@ -375,7 +382,7 @@ export function stepPhysics(
     }
   }
 
-  // 6. Move X & Resolve Horizontal Collisions
+  // 6. Move X & Resolve Horizontal Collisions (with Mario ledge-step forgiveness)
   player.x += player.vx * dt;
   for (const plat of worldPlatforms) {
     if (
@@ -390,6 +397,21 @@ export function stepPhysics(
         plat.h
       )
     ) {
+      // If Pip barely clips the top 8px lip of a landing platform mid-jump, step cleanly up onto it
+      const lipPenetration = player.y + player.h - plat.y;
+      if (player.vy >= -90 && lipPenetration > 0 && lipPenetration <= 8) {
+        const steppedY = plat.y - player.h;
+        const blockedAbove = worldPlatforms.some(
+          (other) =>
+            other !== plat &&
+            doesRectOverlap(player.x, steppedY, player.w, player.h, other.x, other.y, other.w, other.h),
+        );
+        if (!blockedAbove) {
+          player.y = steppedY;
+          continue;
+        }
+      }
+
       if (player.vx > 0) {
         player.x = plat.x - player.w;
         player.vx = 0;
@@ -400,7 +422,7 @@ export function stepPhysics(
     }
   }
 
-  // 7. Move Y & Resolve Vertical Collisions
+  // 7. Move Y & Resolve Vertical Collisions (with overhead corner nudge)
   const wasOnGround = player.onGround;
   player.onGround = false;
   player.groundedPieceIndex = null;
@@ -436,8 +458,17 @@ export function stepPhysics(
         player.onGround = true;
         player.groundedPieceIndex = plat.pieceIndex;
       } else if (player.vy < 0) {
-        player.y = plat.y + plat.h;
-        player.vy = 0;
+        // Mario corner-bonk nudge if head barely clips 6px of a block corner
+        const overlapLeftEdge = player.x + player.w - plat.x;
+        const overlapRightEdge = plat.x + plat.w - player.x;
+        if (overlapLeftEdge > 0 && overlapLeftEdge <= 6) {
+          player.x = plat.x - player.w;
+        } else if (overlapRightEdge > 0 && overlapRightEdge <= 6) {
+          player.x = plat.x + plat.w;
+        } else {
+          player.y = plat.y + plat.h;
+          player.vy = 0;
+        }
       }
     }
   }
@@ -528,45 +559,66 @@ export function stepPhysics(
       }
     }
 
-    // 8d. Goal Flagpole
+    // 8d. Goal Flagpole (MUST collect ALL level coins before Goal Flag unlocks!)
     if (piece.goal) {
       const gx = win.viewX + piece.goal.x - 16;
       const gy = win.viewY + piece.goal.y - piece.goal.poleHeight - 12;
       const gw = 32;
       const gh = piece.goal.poleHeight + 14;
       if (doesRectOverlap(player.x, player.y, player.w, player.h, gx, gy, gw, gh)) {
-        player.won = true;
-        player.winTimer = 0;
-        player.animState = 'victory';
-        spawnParticles(
-          ctx.particles,
-          win.viewX + piece.goal.x,
-          win.viewY + piece.goal.y - piece.goal.poleHeight,
-          '#FCD800',
-          14,
-          190,
-          260
-        );
-        spawnParticles(
-          ctx.particles,
-          win.viewX + piece.goal.x,
-          win.viewY + piece.goal.y - piece.goal.poleHeight / 2,
-          '#FF3828',
-          10,
-          170,
-          260
-        );
-        callbacks.onGoal();
-        return;
+        const totalCoins = pieces.reduce((acc, p) => acc + p.coins.length, 0);
+        if (ctx.collectedCoins.size < totalCoins) {
+          if (ctx.goalLockedFlashTimer <= 0.1) {
+            ctx.goalLockedFlashTimer = 1.1;
+            spawnParticles(
+              ctx.particles,
+              win.viewX + piece.goal.x,
+              win.viewY + piece.goal.y - piece.goal.poleHeight / 2,
+              '#FCD800',
+              6,
+              110,
+              200,
+            );
+            callbacks.onGoalLocked?.();
+          } else {
+            ctx.goalLockedFlashTimer = Math.max(ctx.goalLockedFlashTimer, 0.35);
+          }
+        } else {
+          player.won = true;
+          player.winTimer = 0;
+          player.animState = 'victory';
+          spawnParticles(
+            ctx.particles,
+            win.viewX + piece.goal.x,
+            win.viewY + piece.goal.y - piece.goal.poleHeight,
+            '#FCD800',
+            14,
+            190,
+            260
+          );
+          spawnParticles(
+            ctx.particles,
+            win.viewX + piece.goal.x,
+            win.viewY + piece.goal.y - piece.goal.poleHeight / 2,
+            '#FF3828',
+            10,
+            170,
+            260
+          );
+          callbacks.onGoal();
+          return;
+        }
       }
     }
   }
 
-  // 9. Fall Out of Bounds Death Check
+  // 9. Fall Out of Bounds Death Check (respects visible sky hazard chevron floor when provided)
   const openWins = windows.filter((w) => w.open);
   if (openWins.length > 0) {
     const lowestBottom = Math.max(...openWins.map((w) => w.viewY + w.viewH));
-    if (player.y > lowestBottom + 135) {
+    const killY =
+      ctx.abyssY !== undefined ? Math.max(ctx.abyssY, lowestBottom + 48) : lowestBottom + 135;
+    if (player.y > killY) {
       triggerPlayerDeath(ctx, 'fall', callbacks);
       return;
     }

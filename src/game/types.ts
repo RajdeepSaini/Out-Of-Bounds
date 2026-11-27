@@ -63,6 +63,7 @@ export interface LevelPieceDef {
   initialRelPos: { rx: number; ry: number };
   // Pre-arranged valid non-overlapping layout for the Flagsmith [DEMO] showcase
   demoRelPos: { rx: number; ry: number };
+  pinned?: boolean; // anchored in space — cannot be dragged by the player
   optional?: boolean; // can be trimmed if max_platforms_allowed < piece count
 }
 
@@ -157,6 +158,7 @@ export interface HudSnapshot {
   levelName: string;
   coins: number;
   totalCoins: number;
+  goalUnlocked: boolean;
   timeSec: number;
   deaths: number;
   pausedOverlap: boolean;
@@ -202,6 +204,8 @@ export interface GameTickPayload {
   levelId: string;
   player: PlayerState;
   collectedCoins: number[];
+  goalUnlocked: boolean;
+  goalLockedFlashTimer: number;
   springBounceTimers: Record<string, number>;
   laserTime: number;
   lasersEnabled: boolean;

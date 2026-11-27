@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { audio } from '../game/audio';
 import { flagsmithService, VARIANT_DETAILS } from '../game/flagsmith';
 import { FlagsmithRuntimeState, WindowMode } from '../game/types';
-import { CheckIcon, SettingsIcon } from './PixelIcons';
+import { SettingsIcon } from './PixelIcons';
 
 interface SettingsModalProps {
   open: boolean;
@@ -19,8 +19,6 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   onClose,
-  windowMode,
-  onChangeWindowMode,
   flagsmithState,
   musicEnabled,
   sfxEnabled,
@@ -151,45 +149,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>SFX: {sfxEnabled ? 'ON' : 'OFF'}</span>
               </button>
             </div>
-          </div>
-
-          {/* Window Mode Section */}
-          <div className="space-y-2.5 pt-2 border-t-2 border-[#303450]">
-            <div className="text-[#FCD800] text-[10px] tracking-wider">
-              WINDOW MODE
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  audio.playClick();
-                  onChangeWindowMode('popups');
-                }}
-                className={`pixel-btn px-3 py-2.5 text-[9px] ${
-                  windowMode === 'popups' ? 'pixel-btn-gold' : 'pixel-btn-blue'
-                }`}
-              >
-                {windowMode === 'popups' && <CheckIcon size={12} />}
-                <span>REAL POPUPS</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  audio.playClick();
-                  onChangeWindowMode('simulated');
-                }}
-                className={`pixel-btn px-3 py-2.5 text-[9px] ${
-                  windowMode === 'simulated' ? 'pixel-btn-gold' : 'pixel-btn-blue'
-                }`}
-              >
-                {windowMode === 'simulated' && <CheckIcon size={12} />}
-                <span>IN-PAGE SIM</span>
-              </button>
-            </div>
-            <p className="text-[8px] text-[#B8C4E8] leading-4">
-              REAL POPUPS OPEN SEPARATE BROWSER WINDOWS VIA WINDOW.OPEN(). USE
-              IN-PAGE SIM IF POPUPS ARE BLOCKED OR INSIDE AN IFRAME.
-            </p>
           </div>
 
           {/* Flagsmith Config Section */}

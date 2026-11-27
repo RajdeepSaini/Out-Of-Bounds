@@ -16,6 +16,8 @@ export interface PieceRenderParams {
   windowRect: Pick<WindowRect, 'viewX' | 'viewY' | 'viewW' | 'viewH'>;
   player: PlayerState;
   collectedCoins: Set<number> | number[];
+  goalUnlocked?: boolean;
+  goalLockedFlashTimer?: number;
   springBounceTimers: Record<string, number>;
   laserTime: number;
   lasersEnabled: boolean;
@@ -54,6 +56,8 @@ export function renderPieceCanvas(params: PieceRenderParams) {
     windowRect,
     player,
     collectedCoins,
+    goalUnlocked = true,
+    goalLockedFlashTimer = 0,
     springBounceTimers,
     laserTime,
     lasersEnabled,
@@ -95,7 +99,7 @@ export function renderPieceCanvas(params: PieceRenderParams) {
 
   // 3. Render THIS piece's Goal Flag (if this is the Goal piece)
   if (piece.goal) {
-    drawGoalFlag(ctx, piece.goal, timeSec, levelCleared);
+    drawGoalFlag(ctx, piece.goal, timeSec, levelCleared, goalUnlocked, goalLockedFlashTimer);
   }
 
   // 4. Render THIS piece's Springs

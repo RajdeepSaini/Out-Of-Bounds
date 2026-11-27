@@ -644,7 +644,9 @@ export function drawGoalFlag(
   ctx: CanvasRenderingContext2D,
   goal: GoalDef,
   timeSec: number,
-  levelCleared: boolean
+  levelCleared: boolean,
+  goalUnlocked = true,
+  lockedFlashTimer = 0
 ) {
   const bx = Math.round(goal.x);
   const by = Math.round(goal.y);
@@ -653,42 +655,66 @@ export function drawGoalFlag(
   // Pole shadow & shaft
   ctx.fillStyle = '#000000';
   ctx.fillRect(bx - 4, topY, 8, goal.poleHeight);
-  ctx.fillStyle = '#D0D8E0';
+  ctx.fillStyle = goalUnlocked ? '#D0D8E0' : '#788098';
   ctx.fillRect(bx - 2, topY, 4, goal.poleHeight);
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = goalUnlocked ? '#FFFFFF' : '#A4ACC4';
   ctx.fillRect(bx - 2, topY, 2, goal.poleHeight);
 
-  // Golden top orb
+  // Golden top orb (dims when locked)
   ctx.fillStyle = '#000000';
   ctx.fillRect(bx - 7, topY - 12, 14, 14);
-  ctx.fillStyle = '#FCD800';
+  ctx.fillStyle = goalUnlocked ? '#FCD800' : '#707890';
   ctx.fillRect(bx - 5, topY - 10, 10, 10);
-  ctx.fillStyle = '#FFF8A8';
+  ctx.fillStyle = goalUnlocked ? '#FFF8A8' : '#A8B0C8';
   ctx.fillRect(bx - 4, topY - 9, 4, 4);
 
-  // Fluttering pennant flag (slides down slightly if cleared, or waves proudly at top!)
+  // Fluttering pennant flag (slides down slightly if cleared, muted until all coins collected!)
   const flagY = levelCleared ? by - 36 : topY + 6;
-  const wave = Math.floor(timeSec * 6) % 2;
+  const wave = goalUnlocked ? Math.floor(timeSec * 6) % 2 : 0;
 
   // Flag border
   ctx.fillStyle = '#000000';
   ctx.fillRect(bx - 36, flagY - 2, 34, 24);
-  // Red pennant
-  ctx.fillStyle = '#D82800';
+  // Red pennant when unlocked, cool slate when locked
+  ctx.fillStyle = goalUnlocked ? '#D82800' : '#4C5470';
   ctx.fillRect(bx - 34, flagY, 30, 20);
-  // Animated wave edge
-  ctx.fillStyle = '#5C94FC';
-  if (wave === 0) {
-    ctx.fillRect(bx - 36, flagY + 14, 4, 8);
+
+  if (goalUnlocked) {
+    ctx.fillStyle = '#5C94FC';
+    if (wave === 0) {
+      ctx.fillRect(bx - 36, flagY + 14, 4, 8);
+    } else {
+      ctx.fillRect(bx - 36, flagY - 2, 4, 8);
+    }
+    // White cross / gold emblem inside flag
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(bx - 22, flagY + 4, 4, 12);
+    ctx.fillRect(bx - 26, flagY + 8, 12, 4);
+    ctx.fillStyle = '#FCD800';
+    ctx.fillRect(bx - 22, flagY + 8, 4, 4);
   } else {
-    ctx.fillRect(bx - 36, flagY - 2, 4, 8);
+    // Crisp pixel padlock inside locked flag
+    ctx.fillStyle = '#FCD800';
+    ctx.fillRect(bx - 22, flagY + 4, 6, 4);
+    ctx.fillStyle = '#4C5470';
+    ctx.fillRect(bx - 20, flagY + 6, 2, 2);
+    ctx.fillStyle = '#FCD800';
+    ctx.fillRect(bx - 24, flagY + 8, 10, 8);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(bx - 20, flagY + 10, 2, 4);
+
+    if (lockedFlashTimer > 0) {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(bx - 52, topY - 30, 92, 16);
+      ctx.fillStyle = '#D82800';
+      ctx.fillRect(bx - 50, topY - 28, 88, 12);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 7px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GET COINS!', bx - 6, topY - 22);
+    }
   }
-  // White checkered / star emblem inside flag
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(bx - 22, flagY + 4, 4, 12);
-  ctx.fillRect(bx - 26, flagY + 8, 12, 4);
-  ctx.fillStyle = '#FCD800';
-  ctx.fillRect(bx - 22, flagY + 8, 4, 4);
 }
 
 // ============================================================================

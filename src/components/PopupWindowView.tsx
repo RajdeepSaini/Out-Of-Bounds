@@ -261,6 +261,8 @@ export const PopupWindowView: React.FC<PopupParams> = ({
             windowRect: currentRect,
             player: tick ? tick.player : fallbackPlayer,
             collectedCoins: tick ? tick.collectedCoins : [],
+            goalUnlocked: tick ? tick.goalUnlocked : true,
+            goalLockedFlashTimer: tick ? tick.goalLockedFlashTimer : 0,
             springBounceTimers: tick ? tick.springBounceTimers : {},
             laserTime: tick ? tick.laserTime : now / 1000,
             lasersEnabled: tick ? tick.lasersEnabled : true,

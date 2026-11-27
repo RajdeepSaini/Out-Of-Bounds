@@ -36,6 +36,7 @@ import {
   ClockIcon,
   CoinIcon,
   GripIcon,
+  LockIcon,
   RestartIcon,
   SettingsIcon,
   SkullIcon,
@@ -125,6 +126,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
     levelName: level.name,
     coins: 0,
     totalCoins,
+    goalUnlocked: totalCoins === 0,
     timeSec: 0,
     deaths: 0,
     pausedOverlap: false,
@@ -145,7 +147,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
 
   const popupSessionIdRef = useRef<string>(
     initialPopupBatch?.sessionId ??
-      `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+    `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
   );
   const popupHandlesRef = useRef<Map<number, Window>>(
     new Map(initialPopupBatch?.handles ?? [])
@@ -219,6 +221,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
         levelName: level.name,
         coins: phys.collectedCoins.size,
         totalCoins,
+        goalUnlocked: phys.collectedCoins.size >= totalCoins,
         timeSec: levelClearedRef.current
           ? clearTimeSecRef.current
           : elapsedMsRef.current / 1000,
@@ -243,7 +246,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
           prev.demoAutoPlaying === next.demoAutoPlaying &&
           Math.floor(prev.timeSec * 4) === Math.floor(next.timeSec * 4) &&
           prev.missingPieceIndices.join(',') ===
-            next.missingPieceIndices.join(',')
+          next.missingPieceIndices.join(',')
         ) {
           return prev;
         }
@@ -328,15 +331,15 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
           initialPopupBatch && initialPopupBatch.levelId === level.id
             ? initialPopupBatch.initialPositions
             : computeNonOverlappingPositions(
-                activePieces,
-                0,
-                72,
-                Math.max(800, window.screen.availWidth || window.innerWidth),
-                Math.max(500, (window.screen.availHeight || window.innerHeight) - 84),
-                16,
-                68,
-                false
-              );
+              activePieces,
+              0,
+              72,
+              Math.max(800, window.screen.availWidth || window.innerWidth),
+              Math.max(500, (window.screen.availHeight || window.innerHeight) - 84),
+              16,
+              68,
+              false
+            );
 
         windows = activePieces.map((piece, idx) => {
           const handle = popupHandlesRef.current.get(piece.index);
@@ -375,6 +378,8 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
         prevWindowPos,
         player,
         collectedCoins: new Set<number>(),
+        goalLockedFlashTimer: 0,
+        abyssY: Math.max(400, window.innerHeight - 24),
         springBounceTimers: {},
         particles: [],
         laserTime: 0,
@@ -419,6 +424,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
       phys.player = createInitialPlayer(startPiece, startWin);
     }
     phys.collectedCoins.clear();
+    phys.goalLockedFlashTimer = 0;
     phys.springBounceTimers = {};
     phys.particles = [];
     phys.laserTime = 0;
@@ -473,11 +479,6 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
     if (windowModeRef.current === 'popups') {
       closePopupBatch(popupHandlesRef.current, channelRef.current);
       onChangeWindowMode('simulated');
-      try {
-        window.focus();
-      } catch {
-        // ignore focus restriction
-      }
     } else {
       // Open popups synchronously right inside this click handler!
       const batch = openPopupsForLevel(
@@ -737,7 +738,6 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
     let accumulator = 0;
     let lastHudTimerPush = performance.now();
     let lastPopupHealthCheck = performance.now();
-    const lastPolledPopupPos = new Map<number, { sx: number; sy: number; iw: number; ih: number }>();
 
     const loop = (now: number) => {
       const rawDt = Math.min(0.035, Math.max(0, (now - lastTime) / 1000));
@@ -760,6 +760,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
 
           for (let i = 0; i < phys.windows.length; i++) {
             const win = phys.windows[i];
+            if (phys.pieces[i]?.pinned) continue;
             const f = anim.from[i];
             const t = anim.to[i];
             if (!f || !t) continue;
@@ -805,13 +806,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
               const ow = Math.max(handle.outerWidth || 0, iw);
               const oh = Math.max(handle.outerHeight || 0, ih);
               if (Number.isFinite(sx) && Number.isFinite(sy) && sx > -10000 && sy > -10000 && iw >= 100 && ih >= 80) {
-                const prevPoll = lastPolledPopupPos.get(win.pieceIndex);
-                const osMoved =
-                  prevPoll !== undefined &&
-                  (sx !== prevPoll.sx || sy !== prevPoll.sy || iw !== prevPoll.iw || ih !== prevPoll.ih);
-                lastPolledPopupPos.set(win.pieceIndex, { sx, sy, iw, ih });
-
-                if (osMoved) {
+                if (sx !== win.outerX || sy !== win.outerY || iw !== win.viewW || ih !== win.viewH) {
                   const chromeX = Math.max(0, Math.round((ow - iw) / 2));
                   const chromeTop = Math.max(0, oh - ih - chromeX);
                   const dtPoll = Math.max(0.008, rawDt);
@@ -920,6 +915,9 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
                 onSpring: () => {
                   audio.playSpring();
                 },
+                onGoalLocked: () => {
+                  audio.playOverlapWarn();
+                },
                 onDeath: (cause) => {
                   deathsRef.current += 1;
                   audio.playDeath();
@@ -980,12 +978,26 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
           if (bgCtx) {
             drawOverworldSkyBackground(bgCtx, bw, bh, timeSec, true);
 
-            // In Real Popup mode, draw Pip in the main background ONLY when airborne completely between popups
-            if (windowMode === 'popups') {
-              const spriteW = 32;
-              const spriteH = 32;
-              const sx = phys.player.x - (spriteW - phys.player.w) / 2;
-              const sy = phys.player.y - (spriteH - phys.player.h);
+            const spriteW = 32;
+            const spriteH = 32;
+            const sx = phys.player.x - (spriteW - phys.player.w) / 2;
+            const sy = phys.player.y - (spriteH - phys.player.h);
+
+            if (windowMode === 'simulated') {
+              // Render Pip & particles continuously behind windows so jumps across open sky gaps are clearly visible!
+              for (const p of phys.particles) {
+                bgCtx.fillStyle = p.color;
+                bgCtx.fillRect(Math.round(p.x), Math.round(p.y - HUD_HEIGHT), p.size, p.size);
+              }
+              drawPlayerSprite(
+                bgCtx,
+                sx,
+                sy - HUD_HEIGHT,
+                phys.player.facing,
+                phys.player.animState,
+                phys.player.animTime,
+              );
+            } else {
               const insideAnyPopup = phys.windows.some(
                 (w) =>
                   w.open &&
@@ -1034,6 +1046,8 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
               windowRect: win,
               player: phys.player,
               collectedCoins: phys.collectedCoins,
+              goalUnlocked: phys.collectedCoins.size >= totalCoins,
+              goalLockedFlashTimer: phys.goalLockedFlashTimer,
               springBounceTimers: phys.springBounceTimers,
               laserTime: phys.laserTime,
               lasersEnabled: phys.lasersEnabled,
@@ -1050,6 +1064,8 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
             levelId: level.id,
             player: phys.player,
             collectedCoins: Array.from(phys.collectedCoins),
+            goalUnlocked: phys.collectedCoins.size >= totalCoins,
+            goalLockedFlashTimer: phys.goalLockedFlashTimer,
             springBounceTimers: { ...phys.springBounceTimers },
             laserTime: phys.laserTime,
             lasersEnabled: phys.lasersEnabled,
@@ -1142,10 +1158,11 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
     e: React.PointerEvent<HTMLDivElement>
   ) => {
     if (e.button !== 0) return;
-    e.preventDefault();
-    audio.unlock();
     const phys = physRef.current;
     if (!phys) return;
+    if (phys.pieces[pieceIndex]?.pinned) return;
+    e.preventDefault();
+    audio.unlock();
     const win = phys.windows.find((w) => w.pieceIndex === pieceIndex);
     if (!win) return;
 
@@ -1228,10 +1245,11 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
           </div>
 
           <div className="flex items-center gap-3 sm:gap-4 text-[10px] shrink-0">
-            <div className="flex items-center gap-1.5" title="Coins">
+            <div className="flex items-center gap-1.5" title="Collect all coins to unlock the Goal Flag">
               <CoinIcon size={14} />
-              <span className="text-[#FCD800]">
+              <span className={hud.goalUnlocked ? 'text-[#80D010]' : 'text-[#FCD800]'}>
                 {hud.coins}/{hud.totalCoins}
+                {hud.goalUnlocked ? ' FLAG OPEN' : ''}
               </span>
             </div>
 
@@ -1247,18 +1265,8 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
           </div>
         </div>
 
-        {/* Right: Mode Toggle + Restart + Mute + Settings */}
+        {/* Right: Restart + Mute + Settings */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            title="Switch between Real Browser Popups and In-Page Simulated Windows"
-            onClick={handleToggleWindowMode}
-            className="pixel-btn-hud px-2.5 py-1.5 text-[8px] sm:text-[9px]"
-          >
-            <WindowIcon size={13} />
-            <span>{windowMode === 'popups' ? 'POPUPS' : 'IN-PAGE'}</span>
-          </button>
-
           <button
             type="button"
             title="Restart Level (R)"
@@ -1401,27 +1409,33 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
                 boxShadow: '6px 6px 0 #000000',
                 willChange: 'transform',
               }}
-              className="pointer-events-auto absolute top-0 left-0 bg-[#5C94FC] cursor-grab active:cursor-grabbing select-none overflow-hidden"
-            >
-              {/* Crisp Pixel Window Titlebar */}
-              <div
-                data-testid={`sim-titlebar-${piece.index}`}
-                style={{
-                  height: SIM_TITLEBAR_H,
-                  backgroundColor: piece.headerColor,
-                }}
-                className="w-full border-b-[3px] border-black px-2 flex items-center justify-between text-white"
+                className={`pointer-events-auto absolute top-0 left-0 bg-[#5C94FC] select-none overflow-hidden ${
+                  piece.pinned ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+                }`}
               >
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <GripIcon size={10} className="shrink-0 opacity-85" />
-                  <span className="text-[8px] tracking-wide truncate pixel-text-shadow-sm">
-                    {piece.title}
+                {/* Crisp Pixel Window Titlebar */}
+                <div
+                  data-testid={`sim-titlebar-${piece.index}`}
+                  style={{
+                    height: SIM_TITLEBAR_H,
+                    backgroundColor: piece.headerColor,
+                  }}
+                  className="w-full border-b-[3px] border-black px-2 flex items-center justify-between text-white"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {piece.pinned ? (
+                      <LockIcon size={11} className="shrink-0" />
+                    ) : (
+                      <GripIcon size={10} className="shrink-0 opacity-85" />
+                    )}
+                    <span className="text-[8px] tracking-wide truncate pixel-text-shadow-sm">
+                      {piece.title}
+                    </span>
+                  </div>
+                  <span className="bg-black/40 border border-white/40 px-1.5 py-0.5 text-[7px] shrink-0">
+                    {piece.pinned ? 'PINNED' : `#${piece.index + 1}`}
                   </span>
                 </div>
-                <span className="bg-black/40 border border-white/40 px-1.5 py-0.5 text-[7px] shrink-0">
-                  #{piece.index + 1}
-                </span>
-              </div>
 
               {/* Dedicated Piece Canvas (1 Window = 1 Stationary Level Piece!) */}
               <canvas
@@ -1445,7 +1459,7 @@ export const LevelPlayView: React.FC<LevelPlayViewProps> = ({
               <div className="bg-[#181828]/90 border-2 border-black px-3.5 py-1.5 text-[8px] text-[#FCF4D8] whitespace-nowrap">
                 {hud.demoAutoPlaying
                   ? 'DEMO SHOWCASE: AUTO-ARRANGING WINDOWS...'
-                  : 'DRAG WINDOWS TO BRIDGE GAPS (NO OVERLAP!) • WASD/ARROWS + SPACE'}
+                  : 'DRAG WINDOWS (NO OVERLAP!) • COLLECT ALL COINS TO UNLOCK THE FLAG • WASD / SPACE'}
               </div>
             </div>
           )}
